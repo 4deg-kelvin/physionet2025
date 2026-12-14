@@ -668,3 +668,20 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
   (`*_rule.csv` identical). Round 4's margin (W1R×5 on S10) becomes ≈1 SE; moot, since the second entry is not used
   (D-2026-11-13-2). Paper macros regenerate from the new tables; the Methods text describes the patient-level bootstrap.
 - **Status:** active.
+
+## D-2026-12-14-1: Manuscript revised after co-author review (reviewer comments applied)
+
+- **Decision:** the co-authors' review comments on `paper/main.tex` were applied, on top of the author-edited text the
+  user supplied (new Significance sentence, S7/S10/S10+ paragraph rewritten, "cosine decay" wording, author spelling
+  Ardalan). Changes: (1) the training paragraph and the Introduction now say that training had two stages, the head
+  first with the encoder frozen and then the transformer layers, so the layers are no longer described as fine-tuned
+  "in two stages"; (2) "cosine decay learning rate schedule" (no restarts; the schedule is plain cosine decay with 5%
+  warm-up); (3) the head is described layer by layer instead of "a head of dropout"; (4) the pipeline figure shows the
+  sigmoid as its own box after the mean of the K window logits (the code applies the sigmoid to the averaged logit,
+  `chagas/model.py` `predict_proba`), and the caption says so; (5) "on average 1.47 examinations per patient", since the
+  count varies between patients; (6) the 50/60 Hz notch filters are named once, in a rewritten filter sentence that
+  keeps the attribution (Butterworth band-pass after Hong et al 2025; cut-offs, zero-phase application and the two
+  notches ours) and says the standardisation is per lead over the whole record, as in `zscore_per_record`.
+- **Consequence:** the abstract was trimmed to 249 words to absorb the longer Significance sentence (limit 250).
+  13 + 6 pages, no overfull boxes; Overleaf bundle `paper/overleaf_20261214.zip`. `TODO(authors)` items unchanged.
+- **Status:** active.
