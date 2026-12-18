@@ -719,3 +719,47 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
   `paper/overleaf_20261218.zip`; single-file `paper/main_standalone.tex` regenerated (untracked, compiles alone to the
   same 14 pages).
 - **Status:** active.
+
+## D-2026-12-18-2: Round 5: frozen-to-convergence comparator and short-record check
+
+- **Decision:** run two checks that close gaps the manuscript leaves open (user request, 2026-12-18). (1) F1 / F1R:
+  the round-3 W1 / W1R runs with stage 2 skipped and stage 1 (frozen ECG-FM encoder, learnable 12-layer aggregation,
+  MLP head) trained to stage 2's stopping rule (16 epochs max, patience 3 on validation S7 TPR@5%), three seeds each.
+  (2) Records shorter than the 5 s window: a new `preprocess.short_record_mode` (`pad` = current, default; `tile` =
+  repeat the record cyclically to fill the window, nothing masked), an inference-only override
+  `predict_batched.py --short-record-mode`, the round-3 entry re-scored with `tile`, and `experiments/short_records.py`
+  (published vs < 5 s records removed vs tiled, paired patient bootstrap).
+- **Why:** the paper compares stage 2 only with a stage-1 head trained for one epoch (step 1,406 of a 2,000-step cap;
+  stage 1 validates at epoch ends only), so "fine-tuning beats a frozen encoder trained to convergence" was untested;
+  and the < 5 s treatment (zero-pad, masked) was never compared with an alternative.
+- **Rule summary (PLAN_R5.md section 3, written before submission):** F1 vs W1 primary, F1R vs W1R secondary, seed
+  mean and ensemble; "fine-tuning better" / "frozen matches" / "frozen better" / "mixed" from one-SE margins on S10+
+  AUROC and S7 TPR@5% (round-3 rule structure; a heuristic, reported whichever way it falls); qualified as "not
+  converged within the 16-epoch budget" if any frozen run selects its last epoch without early stopping. Short
+  records "sensitive" if removal or tiling moves view-A or S7 TPR@5% by more than one paired SE; no decision depends
+  on it.
+- **Shipped behaviour:** unchanged. `short_record_mode` defaults to `pad` and is omitted from serialised configs while
+  at its default, so every existing YAML, config SHA-256 and model manifest is byte-identical (`make_configs.py`
+  regenerated: only `configs/r5/` and `configs/r5_smoke.yaml` are new). `batch_r3_smoke.sh` takes an optional
+  `SMOKE_CFG` (default `r3_smoke.yaml`, behaviour unchanged) and also runs `--short-record-mode tile`.
+- **Pad-only short-record numbers (local, saved predictions):** held-out < 5 s: 283 records (275 CODE-15%, 8
+  SaMi-Trop), 8 positives, all SaMi-Trop. Removing them moves TPR@5% by at most 0.0016 (B0, S7, 1.2 SE); entry
+  A +0.0004 ± 0.0010, S7 +0.0000 ± 0.0012; W1 A +0.0002 ± 0.0011, S7 −0.0008 ± 0.0011.
+- **Cost:** 6 training runs (~1.5-3 h each, 4 at a time), one smoke, one inference job, two CPU jobs.
+- **Jobs:** CPU tests 19136536 (`.r5_tests_id`); smoke 19136537 (`.r5_smoke_id`); array 19136538, afterok smoke
+  (`.r5_array_id`); table 19136539, afterany array (`.r5_table_id`); short-record job 19136540, afterok tests
+  (`.r5_short_id`).
+- **Status:** active; jobs queued.
+
+## D-2026-12-18-3: Stage-1 checkpoint is the one-epoch checkpoint, not the 2,000-step model
+
+- **Finding (while setting up round 5):** stage 1 runs `stage1_max_steps` = 2,000 optimiser steps but validates only at
+  epoch end (`val_check_interval` 1.0); an epoch of the capped training set is 1,405-1,406 steps
+  (`results/<run>/model/metrics/member0/stage1/metrics.csv` for r2_MW_s42/s43, r3_W1_s42, r3_W1R_s43). `_load_best`
+  restores that single checkpoint, so the model entering stage 2, and the alpha = 0 frozen arm of round 2, is the head
+  after one epoch; the last ~600 stage-1 steps are discarded.
+- **Decision:** the paper now says so (Methods 2.2 and Results 3.3); no re-run, since every two-stage run in the paper
+  shares the behaviour and the shipped entry trained the same way. Round 5's F1/F1R (frozen to convergence, validated
+  every epoch) answers the question the one-epoch frozen arm cannot.
+- **Status:** active.
+

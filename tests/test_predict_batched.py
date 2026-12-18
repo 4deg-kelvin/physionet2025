@@ -87,3 +87,39 @@ def test_window_stride_override_changes_only_the_preprocessing_config():
     assert cfg.preprocess.window_stride_seconds is None, "the loaded config object is not mutated"
     with pytest.raises(ValueError):
         with_window_stride(ChagasPredictor([SimpleNamespace(threshold=0.5)], legacy_config(), torch.device("cpu")), 2.5)  # single mode has no windows to stride
+
+
+def test_short_record_mode_override_changes_only_the_preprocessing_config():
+    """``predict_batched.py --short-record-mode`` (round 5), no backbone needed."""
+    from chagas.inference import ChagasPredictor
+    from predict_batched import with_short_record_mode
+
+    cfg = legacy_config()
+    cfg.preprocess.window_seconds = 5.0
+    cfg.preprocess.window_mode = "multi"
+    predictor = ChagasPredictor([SimpleNamespace(threshold=0.5)], cfg, torch.device("cpu"))
+    with_short_record_mode(predictor, "tile")
+    assert predictor.cfg.preprocess.short_record_mode == "tile"
+    assert predictor.cfg.preprocess.window_seconds == 5.0 and predictor.window_mode == "multi"
+    assert cfg.preprocess.short_record_mode == "pad", "the loaded config object is not mutated"
+    with pytest.raises(ValueError):
+        with_short_record_mode(predictor, "mirror")
+
+
+def test_short_record_mode_flag_defaults_to_the_model_setting(monkeypatch, tmp_path):
+    import predict_batched as PB
+
+    seen = {}
+
+    def fake_predict_folder(model_folder, data_folder, **kw):
+        seen.update(kw)
+        return PB.pd.DataFrame({"stem": [], "record": [], "binary": [], "prob": []})
+
+    monkeypatch.setattr(PB, "predict_folder", fake_predict_folder)
+    out = tmp_path / "p.csv"
+    assert PB.main(["-m", "m", "-d", "d", "-o", str(out), "--cap-gib", "0"]) == 0
+    assert seen["short_record_mode"] is None
+    assert PB.main(["-m", "m", "-d", "d", "-o", str(out), "--cap-gib", "0", "--short-record-mode", "tile"]) == 0
+    assert seen["short_record_mode"] == "tile"
+    with pytest.raises(SystemExit):
+        PB.main(["-m", "m", "-d", "d", "-o", str(out), "--short-record-mode", "mirror"])

@@ -25,18 +25,26 @@
 #   2. unmodified run_model.py    -> 400/400 outputs, binary == prob > stored threshold;
 #   3. unmodified evaluate_model.py;
 #   4. predict_batched.py on the same records == run_model.py outputs (max |dprob| < 1e-4);
-#   5. predict_batched.py --window-stride 2.5 (the run_r3.sh test-time windows) runs;
+#   5. predict_batched.py --window-stride 2.5 (the run_r3.sh test-time windows) and
+#      --short-record-mode tile (round 5) run and score every record;
 #   6. run_info.json start/end.
 #
 #   sbatch experiments/batch_r3_smoke.sh
+#
+# Another smoke config (round 5: configs/r5_smoke.yaml, frozen encoder only) runs the same
+# checks with SMOKE_CFG set; results go to results/<config name>/, and a config with
+# two_stage: false must leave no stage-2 entry in the history:
+#   sbatch --job-name=chagas_r5_smoke --output=$WT/experiments/logs/r5_smoke.out \
+#          --error=$WT/experiments/logs/r5_smoke.err \
+#          --export=ALL,SMOKE_CFG=$WT/experiments/configs/r5_smoke.yaml experiments/batch_r3_smoke.sh
 set -euo pipefail
 
 WT=/juice2/scr2/kelvinkn/other_work/edwards/improve_wt
 FIX=/juice2/scr2/kelvinkn/other_work/edwards/fixbranch_test
 PY=/juice2/scr2/kelvinkn/conda_envs/physionet/bin/python
 DATA=$FIX/testdata
-CFG=$WT/experiments/configs/r3_smoke.yaml
-RUN=$WT/experiments/results/r3_smoke
+CFG=${SMOKE_CFG:-$WT/experiments/configs/r3_smoke.yaml}
+RUN=$WT/experiments/results/$(basename "$CFG" .yaml)
 MODEL=$RUN/model
 OUT=$RUN/outputs
 CAP=14.5
@@ -53,6 +61,7 @@ git -C "$WT" rev-parse HEAD
 $PY -c "import torch; print('torch', torch.__version__, '|', torch.cuda.get_device_name(0), '| sm', torch.cuda.get_device_capability(0))"
 N_RECORDS=$(find "$DATA" -name '*.hea' | wc -l)
 echo "smoke records: $N_RECORDS"
+echo "smoke config : $CFG"
 $PY experiments/run_info.py --out "$RUN/run_info.json" --phase start --config "$CFG"
 
 echo
@@ -87,6 +96,11 @@ for row in man['data_summary']:
     counts[(row['split'], row['label'])] = counts.get((row['split'], row['label']), 0) + row['n']
     print('  ', row)
 cfg = ExperimentCfg.from_yaml(cfg_path)
+if not cfg.train.two_stage:
+    stages = sorted({rec['stage'] for rec in man['training'][0]['history']})
+    assert stages == [1], f'two_stage: false but the history has stages {stages}'
+    assert 'stage2' not in man['training'][0]['best_by_stage'], man['training'][0]['best_by_stage']
+    print('OK: frozen encoder only (stage 1), stages in history:', stages)
 expected = negative_budget(counts[('train', 1)], cfg.data.cap_prevalence)
 print(f"train: {counts[('train', 1)]} pos, {counts[('train', 0)]} neg (prevalence budget {expected})")
 assert counts[('train', 0)] == expected or expected > counts[('train', 0)], 'prevalence cap not applied'
@@ -126,6 +140,7 @@ echo
 echo "===== 4/5. predict_batched.py vs run_model.py; 2.5 s test-time windows ====="
 $PY experiments/predict_batched.py -m "$MODEL" -d "$DATA" -o "$RUN/batched.csv" --cap-gib "$CAP"
 $PY experiments/predict_batched.py -m "$MODEL" -d "$DATA" -o "$RUN/batched_tta.csv" --cap-gib "$CAP" --window-stride 2.5
+$PY experiments/predict_batched.py -m "$MODEL" -d "$DATA" -o "$RUN/batched_tile.csv" --cap-gib "$CAP" --short-record-mode tile
 $PY - "$MODEL" "$OUT" "$RUN" <<'PYEOF'
 import glob, os, re, sys
 import numpy as np, pandas as pd, torch
@@ -150,7 +165,11 @@ tta = pd.read_csv(os.path.join(run, 'batched_tta.csv'), dtype={'stem': str}).set
 assert len(tta) == 400 and np.isfinite(tta).all(), 'FAIL: test-time-window scoring lost records'
 d = (tta - batched.set_index('stem')['prob']).abs()
 print(f'2.5 s test-time windows vs default windows: mean |dprob| = {d.mean():.3e}, max = {d.max():.3e}')
-print('OK: batched == run_model.py; test-time windows scored every record')
+tile = pd.read_csv(os.path.join(run, 'batched_tile.csv'), dtype={'stem': str}).set_index('stem')['prob']
+assert len(tile) == 400 and np.isfinite(tile).all(), 'FAIL: --short-record-mode tile lost records'
+d = (tile - batched.set_index('stem')['prob']).abs()
+print(f'short-record tiling vs padding: {int((d > 0).sum())} records differ (only those <= 5 s can), max |dprob| = {d.max():.3e}')
+print('OK: batched == run_model.py; test-time windows and tiling scored every record')
 PYEOF
 
 $PY experiments/run_info.py --out "$RUN/run_info.json" --phase end --model-folder "$MODEL"

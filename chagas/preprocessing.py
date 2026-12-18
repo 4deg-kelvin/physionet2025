@@ -25,7 +25,9 @@ Pipeline
    ``window_mode: "multi"`` (PLAN_R2.md section 3.2) training instead takes one random
    ``window_seconds`` crop from the valid region (:func:`random_window`) and
    validation/inference take ``K`` evenly spaced windows (:func:`extract_windows`)
-   whose logits the model averages.
+   whose logits the model averages.  A record no longer than the window is zero-padded
+   (``preprocess.short_record_mode: "pad"``, the default) or repeated cyclically to fill
+   it (``"tile"``, round 5; nothing is then masked).
 
 A note on filtering and the backbone: ECG-FM was pretrained on z-scored, essentially
 unfiltered signal, so the band-pass is kept deliberately wide (0.5-100 Hz) -- minimal
@@ -54,6 +56,7 @@ __all__ = [
     "clean_signal",
     "zscore_per_record",
     "window_and_pad",
+    "SHORT_RECORD_MODES",
     "window_starts",
     "extract_windows",
     "random_window",
@@ -62,6 +65,9 @@ __all__ = [
     "preprocess_record",
     "preprocess",
 ]
+
+#: ``preprocess.short_record_mode`` values (:func:`window_and_pad`).
+SHORT_RECORD_MODES: Tuple[str, ...] = ("pad", "tile")
 
 #: Number of demographic features: ``[age/100, age_missing, sex_f, sex_m, sex_unknown]``.
 N_DEMOGRAPHIC_FEATURES = 5
@@ -238,16 +244,29 @@ def zscore_per_record(signal: np.ndarray) -> np.ndarray:
     return np.divide(sig, std, out=np.zeros_like(sig), where=std != 0)
 
 
-def window_and_pad(x: np.ndarray, window_size: int) -> Tuple[np.ndarray, int]:
-    """Truncate to ``window_size`` or zero-pad at the end; return ``(signal, valid_len)``.
+def window_and_pad(
+    x: np.ndarray, window_size: int, short_record_mode: str = "pad"
+) -> Tuple[np.ndarray, int]:
+    """Truncate to ``window_size`` or fill a shorter record; return ``(signal, valid_len)``.
 
-    The valid region is always a **prefix**, which is what fairseq-signals'
-    ``_get_feat_extract_output_lengths`` assumes when it turns a sample-level mask into
-    a token-level one.
+    ``short_record_mode="pad"`` (default, every round before 5): zero-pad at the end and
+    report the true length.  The valid region is always a **prefix**, which is what
+    fairseq-signals' ``_get_feat_extract_output_lengths`` assumes when it turns a
+    sample-level mask into a token-level one.
+
+    ``"tile"`` (round 5, PLAN_R5.md): repeat the record cyclically from its first sample
+    until the window is full, so ``valid_len = window_size`` and nothing is masked.  An
+    empty record is still returned padded with ``valid_len = 0`` (and rejected upstream).
+    A record at least ``window_size`` long is truncated identically in both modes.
     """
+    if short_record_mode not in SHORT_RECORD_MODES:
+        raise ValueError(f"short_record_mode must be one of {SHORT_RECORD_MODES}, got {short_record_mode!r}")
     n = x.shape[-1]
     if n >= window_size:
         return np.ascontiguousarray(x[:, :window_size]), window_size
+    if short_record_mode == "tile" and n > 0:
+        reps = int(math.ceil(window_size / float(n)))
+        return np.ascontiguousarray(np.tile(x, (1, reps))[:, :window_size]), int(window_size)
     out = np.zeros((x.shape[0], window_size), dtype=x.dtype)
     out[:, :n] = x
     return out, int(n)
@@ -296,36 +315,42 @@ def window_starts(
 
 
 def extract_windows(
-    x: np.ndarray, window_size: int, max_windows: int = 4, stride: Optional[int] = None
+    x: np.ndarray,
+    window_size: int,
+    max_windows: int = 4,
+    stride: Optional[int] = None,
+    short_record_mode: str = "pad",
 ) -> Tuple[np.ndarray, np.ndarray]:
     """``(12, T)`` -> ``(K, 12, window_size)`` windows and their ``(K,)`` valid lengths.
 
     Window placement is :func:`window_starts` (``stride`` in samples, ``None`` = evenly
-    spaced).  Only a record shorter than ``window_size`` is padded (prefix-valid, as
-    :func:`window_and_pad`); every window of a longer record is all signal.
+    spaced).  Only a record shorter than ``window_size`` is padded (prefix-valid) or
+    tiled, per ``short_record_mode`` (:func:`window_and_pad`); every window of a longer
+    record is all signal.
     """
     starts = window_starts(int(x.shape[-1]), window_size, max_windows, stride)
     windows = []
     lengths = []
     for start in starts:
-        w, valid = window_and_pad(x[:, int(start):], window_size)
+        w, valid = window_and_pad(x[:, int(start):], window_size, short_record_mode)
         windows.append(w)
         lengths.append(valid)
     return np.stack(windows, axis=0), np.asarray(lengths, dtype=np.int64)
 
 
 def random_window(
-    x: np.ndarray, window_size: int, rng: np.random.Generator
+    x: np.ndarray, window_size: int, rng: np.random.Generator, short_record_mode: str = "pad"
 ) -> Tuple[np.ndarray, int]:
     """One random ``window_size`` crop lying entirely inside the valid region.
 
     The training half of PLAN_R2.md section 3.2 (random 5 s crops: FjordNet, CinC 2025,
     DOI 10.22489/CinC.2025.091).  A record no longer than the window is returned whole,
-    zero-padded, with its true ``valid_len``.  Seeded through ``rng``.
+    zero-padded with its true ``valid_len`` (``short_record_mode="pad"``) or tiled to
+    fill the window (``"tile"``; :func:`window_and_pad`).  Seeded through ``rng``.
     """
     n = int(x.shape[-1])
     if n <= window_size:
-        return window_and_pad(x, window_size)
+        return window_and_pad(x, window_size, short_record_mode)
     start = int(rng.integers(0, n - window_size + 1))
     return np.ascontiguousarray(x[:, start:start + window_size]), int(window_size)
 
@@ -415,18 +440,19 @@ def preprocess_array(
 
     # 7. window + pad, remembering how much is real
     valid_len: Union[int, np.ndarray]
+    mode = cfg.short_record_mode
     if not multi:
-        signal, valid_len = window_and_pad(x, cfg.window_size)
+        signal, valid_len = window_and_pad(x, cfg.window_size, mode)
     elif train:
         signal, valid_len = random_window(
-            x, cfg.window_size, rng if rng is not None else np.random.default_rng()
+            x, cfg.window_size, rng if rng is not None else np.random.default_rng(), mode
         )
     else:
         stride = (
             None if cfg.window_stride_seconds is None
             else max(1, int(round(float(cfg.window_stride_seconds) * cfg.sampling_rate)))
         )
-        signal, valid_len = extract_windows(x, cfg.window_size, cfg.max_windows, stride)
+        signal, valid_len = extract_windows(x, cfg.window_size, cfg.max_windows, stride, mode)
     if not np.isfinite(signal).all():
         signal = np.nan_to_num(signal, nan=0.0, posinf=0.0, neginf=0.0)
     return signal.astype(np.float32, copy=False), valid_len

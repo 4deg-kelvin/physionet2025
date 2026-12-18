@@ -452,6 +452,60 @@ def r3_configs() -> List[Tuple[str, ExperimentCfg]]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Round 5 (PLAN_R5.md): is fine-tuning better than a frozen encoder trained to convergence?
+# Round 3's W1/W1R compared stage 2 with a stage-1 head trained for only 2,000 steps; F1/F1R
+# skip stage 2 and let stage 1 run to the stopping rule stage 2 had.
+# ---------------------------------------------------------------------------
+def r5_frozen(cfg: ExperimentCfg) -> None:
+    """Frozen encoder trained to convergence: stage 1 only, under stage 2's stopping rule.
+
+    Identical to the round-3 run it is compared with except that stage 2 is skipped
+    (``two_stage: false``) and stage 1 is no longer cut at 2,000 steps
+    (``stage1_max_steps: 0``): the frozen ECG-FM encoder, the learnable 12-layer
+    aggregation and the MLP head train at ``stage1_lr`` 2e-4 for at most
+    ``max_epochs`` 16 epochs with early stopping (patience 3) on validation S7 TPR@5%
+    (``val_challenge_s7``), the epoch cap, patience and monitor stage 2 ran under.
+    With ``two_stage: false`` stage 1 gets the whole ``max_hours`` (71 h) budget
+    (``chagas.training._train_member``), so ``stage1_budget_frac`` does not apply, and
+    the warm-up + cosine schedule spans the 16-epoch horizon.  The values below are
+    asserted, not only set, so a change of an upstream default cannot alter the comparison.
+    """
+    cfg.train.two_stage = False
+    cfg.train.stage1_max_steps = 0
+    cfg.train.max_epochs = 16
+    assert cfg.train.stage1_lr == 2e-4 and cfg.train.early_stop_patience == 3
+    assert cfg.train.monitor == "val_challenge_s7" and cfg.train.max_hours == 71.0
+
+
+R5_VARIANTS: List[Tuple[str, str, Sequence[Callable[[ExperimentCfg], None]], Tuple[int, ...]]] = [
+    ("F1", "frozen encoder to convergence, 5 s windows", (r2_windows, r5_frozen), R3_SEEDS),
+    ("F1R", "frozen encoder to convergence, 5 s windows + ranking loss",
+     (r2_windows, r3_ranking, r5_frozen), R3_SEEDS),
+]
+
+
+def r5_configs() -> List[Tuple[str, ExperimentCfg]]:
+    """The 6 round-5 runs: ``r5_<variant>_s<seed>``, each finalA_negcap + r3_base + the variant,
+    i.e. ``r3_W1_s<seed>`` / ``r3_W1R_s<seed>`` with stage 2 replaced by stage 1 to convergence."""
+    out: List[Tuple[str, ExperimentCfg]] = []
+    for variant, what, steps, seeds in R5_VARIANTS:
+        for seed in seeds:
+            cfg = _base()
+            final_a(cfg)
+            r3_base(cfg)
+            for step in steps:
+                step(cfg)
+            cfg.train.seed = seed
+            cfg.name = f"r5_{variant}_s{seed}"
+            cfg.description = (
+                f"Round 5 {variant}: shipped config + fixed val split, prevalence cap, S7 monitor; "
+                f"{what}; seed {seed}."
+            )
+            out.append((cfg.name, cfg))
+    return out
+
+
 def smoke(cfg: ExperimentCfg) -> None:
     """Two very short epochs on the 400-record smoke set (PLAN section 5 item 12)."""
     row5(cfg)
@@ -498,16 +552,43 @@ def r3_smoke(cfg: ExperimentCfg) -> None:
     cfg.description = "Round-3 smoke: fixed val split + prevalence cap + S7 monitor + 5 s windows, tiny budget."
 
 
+def r5_smoke(cfg: ExperimentCfg) -> None:
+    """The round-5 contract smoke: ``r5_F1_s42`` under the ``r3_smoke`` limits.
+
+    Frozen encoder only (``two_stage: false``), 2 epochs of at most 20 batches on the
+    400-record set, early stopping off, prevalence cap 0.4 so the cap thins the smoke
+    negatives; ``experiments/batch_r3_smoke.sh`` runs it with ``SMOKE_CFG`` set.
+    """
+    final_a(cfg)
+    r3_base(cfg)
+    r2_windows(cfg)
+    r5_frozen(cfg)
+    cfg.train.seed = 42
+    cfg.train.max_epochs = 2
+    cfg.train.max_hours = 0.5
+    cfg.train.batch_size = 8
+    cfg.train.accumulate_grad_batches = 1
+    cfg.train.num_workers = 4
+    cfg.train.val_fraction = 0.2
+    cfg.train.early_stop_patience = 0
+    cfg.train.limit_train_batches = 20
+    cfg.data.cap_prevalence = 0.4
+    cfg.name = "r5_smoke"
+    cfg.description = "Round-5 smoke: r5_F1_s42 (frozen encoder, stage 1 only) with the r3_smoke limits, 2 epochs."
+
+
 def all_configs() -> List[Tuple[str, ExperimentCfg]]:
     """``(relative path without .yaml, config)`` for every generated file."""
     out: List[Tuple[str, ExperimentCfg]] = []
-    for name, fn in ROWS + [("smoke", smoke), ("smoke_r2", smoke_r2), ("r3_smoke", r3_smoke)]:
+    for name, fn in ROWS + [("smoke", smoke), ("smoke_r2", smoke_r2), ("r3_smoke", r3_smoke),
+                            ("r5_smoke", r5_smoke)]:
         cfg = _base()
         fn(cfg)
         out.append((name, cfg))
     out.extend((f"r2/{name}", cfg) for name, cfg in r2_configs())
     out.extend((f"r3/{name}", cfg) for name, cfg in r3_configs())
     out.extend((f"r4/{name}", cfg) for name, cfg in r4_configs())
+    out.extend((f"r5/{name}", cfg) for name, cfg in r5_configs())
     return out
 
 

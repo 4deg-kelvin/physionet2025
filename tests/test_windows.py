@@ -246,3 +246,59 @@ def test_window_stride_flows_through_preprocess_array_and_is_validated():
                 {"window_mode": "single", "window_stride_seconds": 2.5}):  # single mode has no windows to stride
         with pytest.raises(ValueError):
             ExperimentCfg.from_dict({"preprocess": bad})
+
+
+# ---------------------------------------------------------------------------
+# round 5: preprocess.short_record_mode (PLAN_R5.md), records shorter than one window
+# ---------------------------------------------------------------------------
+def test_tile_fills_a_short_record_exactly_and_masks_nothing():
+    n = 4 * FS - 7  # 1993 samples: not a divisor of the window
+    x = np.tile(np.arange(n, dtype=np.float64), (12, 1))  # value == sample index
+    tiled, valid = window_and_pad(x, W, "tile")
+    assert tiled.shape == (12, W) and valid == W
+    assert np.array_equal(tiled[0], np.arange(W) % n), "cyclic repetition from the first sample"
+    windows, lengths = extract_windows(x, W, 4, short_record_mode="tile")
+    assert windows.shape == (1, 12, W) and lengths.tolist() == [W]
+    assert np.array_equal(windows[0], tiled)
+    crop, crop_valid = random_window(x, W, np.random.default_rng(0), "tile")
+    assert crop_valid == W and np.array_equal(crop, tiled)
+
+
+def test_tile_leaves_records_at_least_one_window_long_untouched():
+    rng = np.random.default_rng(3)
+    for seconds in (5.0, 7.34, 10.24):
+        x = rng.normal(size=(12, int(round(seconds * FS))))
+        for stride in (None, int(2.5 * FS)):
+            pad_w, pad_l = extract_windows(x, W, 4, stride)
+            tile_w, tile_l = extract_windows(x, W, 4, stride, short_record_mode="tile")
+            assert np.array_equal(pad_w, tile_w) and np.array_equal(pad_l, tile_l)
+        assert np.array_equal(window_and_pad(x, W, "tile")[0], window_and_pad(x, W)[0])
+        a, _ = random_window(x, W, np.random.default_rng(5))
+        b, _ = random_window(x, W, np.random.default_rng(5), "tile")
+        assert np.array_equal(a, b), "same rng draw, same crop"
+
+
+def test_default_short_record_mode_is_pad_and_unchanged():
+    from chagas.config import ExperimentCfg, PreprocessCfg
+
+    assert PreprocessCfg().short_record_mode == "pad"
+    x = np.random.default_rng(4).normal(size=(12, 1600))  # 4 s at 400 Hz -> 2000 at 500 Hz
+    cfg = _multi_cfg()
+    default, lengths = preprocess_array(x, 400.0, cfg.preprocess, train=False)
+    assert lengths.tolist() == [2000] and np.all(default[0, :, 2000:] == 0.0)
+    cfg.preprocess.short_record_mode = "tile"
+    tiled, tiled_len = preprocess_array(x, 400.0, cfg.preprocess, train=False)
+    assert tiled_len.tolist() == [W]
+    assert np.array_equal(tiled[0, :, :2000], default[0, :, :2000]), "same signal, then repeated"
+    assert np.array_equal(tiled[0, :, 2000:2500], default[0, :, :500])
+    crop, valid = preprocess_array(x, 400.0, cfg.preprocess, train=True, aug=None,
+                                   rng=np.random.default_rng(0))
+    assert valid == W and np.array_equal(crop, tiled[0]), "training crop honours the mode too"
+    # Serialisation: "pad" is omitted (old configs and manifests stay byte-identical);
+    # "tile" round-trips; anything else is rejected.
+    assert "short_record_mode" not in default_config().to_dict()["preprocess"]
+    assert ExperimentCfg.from_dict(cfg.to_dict()).preprocess.short_record_mode == "tile"
+    with pytest.raises(ValueError):
+        ExperimentCfg.from_dict({"preprocess": {"short_record_mode": "mirror"}})
+    with pytest.raises(ValueError):
+        window_and_pad(x, W, "mirror")
