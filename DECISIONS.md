@@ -685,3 +685,37 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
 - **Consequence:** the abstract was trimmed to 249 words to absorb the longer Significance sentence (limit 250).
   13 + 6 pages, no overfull boxes; Overleaf bundle `paper/overleaf_20261214.zip`. `TODO(authors)` items unchanged.
 - **Status:** active.
+
+## D-2026-12-18-1: Manuscript revised after the second external review
+
+- **Decision:** the two external review documents (A1-A26 wording items, N1-N12 methodological items; C1-C13 and
+  I1-I11 were never supplied) were adjudicated item by item and applied to `paper/main.tex` and
+  `paper/supplement.tex`. Applied: A1-A20 and A22-A26 (A11 deleted; A1, A2 and A21 through a rewritten abstract,
+  A21 first sentence only), N1-N12, and the extra instances of the same patterns (subsection title of 4.2, "rather
+  than" at the frozen-arm sentence, the hackathon-team sentence, "did not prevent it", the filter imperative, the
+  colon reveal in the limitations, "so we did not train more members"). Merged pairs: A4 + A23 (+ N4), A6 + A25,
+  and A1 + A21 (+ A2) in the abstract. Hidden-cohort duration is attributed to the organisers' description
+  ("approximately 10 s", `reyna2025`), with no claim that a distribution was published.
+- **User instruction (2026-12-18), overriding the N8 item:** the paper names no commit hash or submission number.
+  "commit 355ff92", "submission F28 of the focus issue" and "(commit fa155fb)" were removed from `main.tex`; the
+  section on the hidden cohorts keeps the date (19 October 2026), the seeds (42-44) and the fact that the organisers
+  ran the unmodified entry scripts. The repository tag `r3-submission` in the data statement is a tag name and stays.
+- **New macros (paper/make_assets.py):** `\nTestPatients` 50,744 and `\nTrainPatients` 202,976 (`numbers.tex`;
+  distinct split groups per side of `split.csv`); `\nTopFiveRecords` 3,665, `\nTopFivePatients` 2,486,
+  `\patientSensA` 0.446, `\patientSensSseven` 0.413 (`numbers_r3.tex`, `top5_patient_macros`; entry
+  `predictions_A.csv` joined to the split's patient groups, stable sort by probability, top `int(0.05 n)`; a positive
+  patient counts as found when one of its positive records is in the top set); `\ppvReds` 15%, `\ppvSami` 15%,
+  `\ppvElsa` 5% (`numbers_ext.tex`; TPR@5% x 0.02 / 0.05 from `EXTERNAL_SCORES.csv`, prevalence after the organisers'
+  oversampling, Reyna et al. table 2). `\nTopFivePatients` groups PTB-XL by patient, as the split and the bootstrap
+  do; grouping PTB-XL by record, as the adjudication's draft computation did, gives 2,507. No other macro changed.
+- **Supplement:** note 6 renamed "Reconstruction, timing and reproducibility" and given a paragraph on seeds, software
+  versions, the tie rule of TPR@5% and the configuration file of every run.
+- **Orchestrator pass after the writer:** five sentences re-plained (hidden-cohort duration "where that holds", the
+  patient-level sensitivity sentence, a duplicated hard-label clause removed, the post-hoc discovery sentence un-fronted,
+  the hidden-cohort prevalence sentence). Figure 2 input box checked: 300-1000 Hz is the sampling-rate set of the
+  hidden cohorts (REDS-II and ELSA-Brasil 300 Hz, SaMi-Trop 3 300-1000 Hz).
+- **Consequence:** abstract 247 words including the four labels (limit 250). main.pdf 14 pages (references now run
+  onto page 14), supplement 6; no overfull boxes, no unresolved references. Overleaf bundle
+  `paper/overleaf_20261218.zip`; single-file `paper/main_standalone.tex` regenerated (untracked, compiles alone to the
+  same 14 pages).
+- **Status:** active.

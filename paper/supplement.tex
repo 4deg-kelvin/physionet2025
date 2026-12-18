@@ -38,7 +38,7 @@
 \email{saman\_parvaneh@edwards.com}
 
 \vspace{6mm}
-\noindent\textit{Description.} Ablation steps and decision rules, learning-rate sweep, layer weights, full round-2 and round-3 results, ablation by length group, reconstruction and timing details, and views B and C.
+\noindent\textit{Description.} Ablation steps and decision rules, learning-rate sweep, layer weights, full round-2 and round-3 results, ablation by length group, reconstruction, timing and reproducibility details, and views B and C.
 
 \vspace{3mm}
 \noindent This material accompanies the article ``Adapting ECG-FM for Chagas screening under a recording-length shortcut: internal evidence and hidden-cohort scores from the PhysioNet Challenge 2025''. Figure and table numbers carry the prefix S. Run names follow the main text: B0 is the end of the round-1 ladder, M1, W1 and MW the round-2 configurations, and \Bp{} and \Wp{} the baseline and fixed-window configuration re-trained under the fixed validation protocol of round 3.
@@ -122,12 +122,14 @@ Scoring within one length group lowered the AUROC of every ladder step by a simi
 \label{fig:inflation}
 \end{figure}
 
-\section{Reconstruction and timing}\label{SN6}
+\section{Reconstruction, timing and reproducibility}\label{SN6}
 \textit{Step 0 and the shipped entry.} Step 0 re-creates our Challenge entry in the new code, but it is not the shipped model, and its scores may differ somewhat from those of the entry we submitted in 2025. It resamples with a polyphase filter instead of in the frequency domain (all our runs do), and it trains on 90\% of the training patients, where the shipped model was trained on all of them and saved after the 16th epoch.
 
 \textit{The entry's validation set.} The PTB-XL metadata table that groups records by patient is not part of the Challenge data, so the entry, run as the organisers run it, groups PTB-XL records individually; its validation set has \entryValN{} records instead of the \rThreeValN{} of the round-3 runs. This changes which negatives are held out but no label. A PTB-XL patient can therefore straddle the entry's training and validation split, but never the outer held-out split, which groups PTB-XL by patient.
 
 \textit{Time and memory.} The three members of the entry trained in \entryTrainHours{} h on a Titan RTX with a 14.5 GiB memory cap, a projected \entryTfourHours{} h on the organisers' T4 if it is 2.5 times slower, against the 72 h limit. Inference over 2 $\times$ \nTest{} records (the unperturbed and perturbed held-out sets) took \entryInferHours{} h. Fixed 5 s windows cut the peak stage-2 memory from \memTenGiB{} to \memFiveGiB{} GiB.
+
+\textit{Seeds, software and ties.} Training seeds are 42, 43 and 44 (member $k$ of an ensemble uses seed $42+k$; the five-seed \Wp{} used 42--46, the learning-rate sweep 42--44) and the fixed validation split uses seed 12345. Experiments ran under Python 3.9, PyTorch 2.7.1, PyTorch Lightning 2.5.2, NumPy 1.26.4 and SciPy 1.11.4; the entry's container pins PyTorch 2.5.1 with CUDA 12.1 on Ubuntu 22.04 (\texttt{Dockerfile}, \texttt{requirements\_linux.txt}). \tpr{} is computed as the expected true positive rate over all orderings of tied probabilities, which equals in expectation the organisers' permutation estimator. The configuration file of every run is in \texttt{experiments/configs/} under the step or run name used in the text (\texttt{row0\_baseline} to \texttt{row5c\_bandpass45}, \texttt{finalA\_negcap} for B0, \texttt{r2/}, \texttt{r3/}, \texttt{final\_r3} for the entry, \texttt{final\_r4} for five seeds, \texttt{lrsweep/}).
 
 \section{Views B and C}\label{SN7}
 \textit{View B} is the held-out CODE-15\% records of every length. It removes the source cue but not the length cue: record length alone reaches an AUROC of \durOnlyB{} there, and \durOnlyA{} on view A. The organisers describe adding noise, applying filters representative of different ECG devices and resampling to different sampling frequencies, for REDS-II and SaMi-Trop 3 \citep{reyna2025}. \textit{View C} is view A after perturbations of the kinds the organisers describe; the specific list and ranges are our choice: resampling to and from 300--1000 Hz, device-like filtering, noise, baseline wander and mains interference. Once the comparison was made within length groups the perturbations had little effect: \tpr{} within short records was \bzSsevenC{} for B0 and \mwSsevenC{} for the combined configuration on the perturbed records, close to the unperturbed values.
