@@ -763,3 +763,45 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
   every epoch) answers the question the one-epoch frozen arm cannot.
 - **Status:** active.
 
+## D-2026-12-19-1: Manuscript revised after the third review; round-5 result, rank-based length cue
+
+- **Finding, round 5 (rule of D-2026-12-18-2):** fine-tuning better in all four comparisons. W1' minus F1 (mean of
+  three seeds; paired SE / two-level SE): S7 TPR@5% +0.039 (0.008 / 0.014), S10+ AUROC +0.023 (0.009 / 0.011), S10
+  AUROC +0.032 (0.019 / 0.021). W1R minus F1R: +0.047 (0.011 / 0.016), +0.025 (0.008 / 0.013), +0.027 (0.015 / 0.019).
+  All nine seed pairs agree in sign on these three metrics. Every frozen run stopped early (4-8 epochs). Removing or
+  tiling the 283 held-out records shorter than 5 s moves the entry's TPR@5% by at most 0.0004 (views A, B, S7).
+- **Finding, length cue:** the length-cue gap (difference in mean probability between short and long CODE-15% negatives)
+  depends on the probability scale. The length-cue AUROC (`scoring.length_cue_auroc`, 0.5 = no separation) is 0.86 for
+  B0', 0.75 for W1', 0.73 for W1R, 0.74 for the entry, 0.53 for MW (alpha = 1) and 0.56 for MWR. W1R's fall in gap
+  (+0.08 to +0.01), which D-2026-10-16-1 counted in its favour, came from compressed probabilities. Only length-matched
+  negatives bring the cue near 0.5. The choice of W1R still follows from the second clause of the round-3 rule
+  (S7 +0.0061 +/- 0.0055), but the two-level SE of that gain is 0.016. The shipped entry does not change.
+- **Finding, labels:** a patient's other short records agree with a positive short record in 60% of cases (7,292 of
+  12,170), the long ones in 5% (33 of 707). 85 S10 negatives belong to patients positive on a short record; the entry
+  ranks them above the other negatives with AUROC 0.859. Entry S10 AUROC: 0.765 published, 0.766 without the 85,
+  0.815 with the 85 counted as positives.
+- **Decision:** (1) the paper reports the length-cue AUROC in place of the gap; the gap stays in the rule texts, the
+  supplementary tables and the sentence that discloses its use in round 3. (2) Round 4 is reported (five-seed W1R
+  qualified, MWR and W1RS did not, no second entry). (3) ELSA-Brasil: the earlier text blamed the resolution of TPR@5%;
+  it now gives positives found (35 and 37 of about 280) and the SE (0.020). (4) Comparisons that carry a conclusion get
+  a two-level SE, sqrt(SE_paired^2 + sd_a^2/n_a + sd_b^2/n_b). (5) Supplementary note 8 holds the length-label analysis.
+  (6) The title stays.
+- **Reviewer comments ruled on:** accepted: C5, C6, C8-C10, C13, I2, I3, I5, I8, I9. Accepted with changes: C1-C3, C7, C11,
+  I4, I6, I7, I10, A28. C4: the repeated 0.801 is correct (round-2 B0 ensemble, S7 and S10+); only the label was added.
+  C12 and I11: facts only the authors have remain open. I1: answered by round 5. A27 rejected, because ELSA-Brasil has
+  about 280 positives and the score does not take "few distinct values". Nested cross-validation (I4, I6) rejected: about
+  110 GPU-h, and it would still inherit choices made on these data.
+- **New files:** `experiments/configurations.py`, `length_rank.py`, `length_association.py`, `two_level.py`,
+  `batch_r5_checks.sh`, `tests/test_length_checks.py`; `paper/numbers_r5.tex`; tables `tab_frozen`, `tab_round3_full`,
+  `tab_round4`, `tab_twolevel`, `tab_length`. `tab_alpha` removed (its rows are in supplementary table S3).
+  REPRODUCE.md section 10 has the commands. The new result CSVs are under the ignored `experiments/results/` and need
+  `git add -f`.
+- **Jobs:** analyses 19160842, full test suite 19160843 (212 passed).
+- **Status:** active; awaiting author review. Author items: CRediT roles, competing interests, AI-use wording, ethics
+  sentence, spelling of one author name in the 2025 paper's reference, a new tag and Zenodo DOI covering rounds 4 and 5.
+
+- **Orchestrator check of D-2026-12-19-1:** length-cue AUROCs, within-patient agreement and the S10 relabelling were
+  recomputed with separate code and agree; the cohort counts were read in the organisers' PDF (arXiv 2510.02202,
+  tables 1 and 2). Section 4.2 now says the format differences "would fit" two recording systems, since no source names
+  them. The tag `r3-submission` was removed from the data statement because it predates rounds 4 and 5; a new tag is for
+  the authors. `paper/make_standalone.py` writes the single-file version.

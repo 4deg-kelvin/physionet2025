@@ -1,5 +1,8 @@
 # Round 5 progress
 
+**Status 2026-12-19: complete.** All jobs finished; verdict "fine-tuning better" in all four comparisons; results are in the
+paper (DECISIONS.md D-2026-12-19-1).
+
 Plan and rule: `PLAN_R5.md`. Decision entry: DECISIONS.md D-2026-12-18-2.
 
 ## Submitted (2026-12-18)
@@ -23,6 +26,15 @@ rewrites it with them.
    (seed mean and ensemble) and the convergence table; if any run did not finish, rerun that task and then
    `sbatch experiments/batch_r5_table.sh`.
 3. Read `results/SHORT_RECORDS.md` (sensitive / insensitive per PLAN_R5 section 3).
-4. **Next step (not done here):** hook R5 into the paper: `paper/make_assets.py` needs a table/number hookup for
+4. **Done 2026-12-19:** hook R5 into the paper: `paper/make_assets.py` needs a table/number hookup for
    `R5_VERDICT.csv`, `R5_TABLE_A.csv` and `SHORT_RECORDS.csv`, then `python paper/make_assets.py` and the text in
    `paper/main.tex` (the two "not tested" sentences).
+
+## Follow-up analyses (2026-12-19, CPU only)
+
+| Job | Id | Script | Results |
+|---|---|---|---|
+| Length cue, length-label association, two-level SE | 19160842 (`experiments/.r5_checks_id`) | `batch_r5_checks.sh` | `results/LENGTH_RANK*.csv`, `LENGTH_ASSOCIATION*.csv`, `DURATION_ONLY.csv`, `HARD_NEG_PROXY.csv`, `TWO_LEVEL.csv`, `SEED_PAIRS.csv`, `SEX_STRATA.csv` |
+| CPU pytest suite | 19160843 (`experiments/.r5_checks_tests_id`) | `batch_slurm_tests_cpu.sh` | 212 passed |
+
+Paper: `make_assets.round5_assets` writes `paper/numbers_r5.tex` and the tables of rounds 4 and 5.

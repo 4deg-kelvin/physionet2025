@@ -11,7 +11,12 @@ Inputs (all produced by committed scripts; see experiments/REPRODUCE.md):
   experiments/data/record_durations.csv      build_durations.py
   <split.csv>                                fixbranch_test/build_split.py
   experiments/results/RESCORED_*.csv         rescore_all.py   (round 1, re-scored)
-  experiments/results/R2_TABLE_{A,C}.csv     aggregate.py     (round 2)
+  experiments/results/R2_TABLE_{A,C}.csv     aggregate.py     (round 2; R3_, R4_, R5_TABLE_* likewise)
+  experiments/results/LENGTH_RANK*.csv, DURATION_ONLY.csv, HARD_NEG_PROXY.csv   length_rank.py
+  experiments/results/TWO_LEVEL.csv, SEED_PAIRS.csv, SEX_STRATA.csv             two_level.py
+  experiments/results/LENGTH_ASSOCIATION*.csv                                   length_association.py
+  experiments/results/R5_CONVERGENCE.csv     r5_verdict.py
+  experiments/results/SHORT_RECORDS*.csv     short_records.py
   experiments/results/<run>/...              per-run predictions, summaries, manifests
   experiments/results/entry_final_r3/layer_weights.csv   softmaxed layer-aggregation weights
   experiments/results/entry_final_r3/predictions_A.csv   entry predictions (patients in its top 5%)
@@ -41,6 +46,7 @@ RES = WT / "experiments" / "results"
 sys.path.insert(0, str(WT / "experiments"))
 sys.path.insert(0, str(WT))
 import scoring  # noqa: E402  (experiments/scoring.py)
+from configurations import CONFIGURATIONS  # noqa: E402  (experiments/configurations.py)
 
 DEFAULT_SPLIT = "/juice2/scr2/kelvinkn/other_work/edwards/fixbranch_test/split/split.csv"
 # Sex of each record, by source: the CODE-15% exam table (column is_male), the PTB-XL metadata
@@ -158,14 +164,15 @@ R3_TEX = {
     "W1S": "W1$'$ without PTB-XL (W1S)",
     "W1tta": "\\quad W1$'$, windows every 2.5 s",
 }
-# The four rows of the main-text fine-tuning table (round 2): the baseline and the three
-# interpolation weights of the configuration with both interventions.
-ALPHA_TEX = {
-    "B0": "Baseline (B0), fine-tuned",
-    "MW_a0.00": "Both interventions, stage 1 only ($\\alpha=0$)",
-    "MW_a0.50": "Both interventions, halfway ($\\alpha=0.5$)",
-    "MW_a1.00": "Both interventions, stage 2 ($\\alpha=1$)",
+# Configuration names of experiments/configurations.py (rows of LENGTH_RANK.csv) for the groups of
+# the ladder, round-2 and round-3 tables.
+CUE_KEY = {
+    "row0_baseline": "step0", "row1_defect_fixes": "step1", "row2_soft_labels": "step2", "row3_augmentation": "step3",
+    "row4_film": "step4", "row5_two_stage_ft": "step5", "row5b_no_demographics": "step5b", "row5c_bandpass45": "step5c",
+    "B0 shipped (lr 2e-5)": "B0", "full-data final": "uncapped",
 }
+R2_CUE_KEY = {"B0": "B0", "M1": "M1", "W1": "W1", "MW_a1.00": "MW", "MW_a0.50": "MW_a0.50", "MW_a0.00": "MW_a0.00"}
+R3_CUE_KEY = {"B0": "B0p", "W1": "W1p", "W1x5": "W1px5", "W1R": "W1R", "W1S": "W1S", "W1tta": "W1ptta"}
 
 
 def load_predictions(run: str, durations: pd.DataFrame, which: str = "A") -> pd.DataFrame:
@@ -206,41 +213,51 @@ def stage2_history(run: str) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # figures
 # ---------------------------------------------------------------------------
-def fig_shortcut(split: pd.DataFrame, gaps: Dict[str, Dict[str, float]], out: Path) -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.1, 2.35), gridspec_kw={"width_ratios": [1.0, 1.25], "wspace": 0.62})
+def fig_shortcut(split: pd.DataFrame, cue_runs: pd.DataFrame, out: Path) -> None:
+    """(a) Chagas prevalence by record length; (b) length-cue AUROC by configuration (LENGTH_RANK_runs.csv)."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.1, 2.9), gridspec_kw={"width_ratios": [1.0, 1.25], "wspace": 0.88})
     c15 = split[split["source"].astype(str).str.startswith("CODE")]
     g = c15.groupby("length_group")["label"].agg(["size", "sum"])
-    names = [("short", "< 7.5 s\n(7.34 s)"), ("mid", "7.5-9.9 s"), ("long", "≥ 9.9 s\n(10.24 s)")]
+    names = [("short", "< 7.5 s\n(7.34 s)"), ("mid", "7.5-9.9 s"), ("long", "\u2265 9.9 s\n(10.24 s)")]
     ys = np.arange(len(names))[::-1]
     prev = [100.0 * g.loc[k, "sum"] / g.loc[k, "size"] for k, _ in names]
     ax1.barh(ys, prev, height=0.42, color=BLUE, zorder=3)
     for y, p, (k, _) in zip(ys, prev, names):
-        ax1.text(p + 0.08, y, f"{p:.2f}%\n{int(g.loc[k, 'sum']):,} of {int(g.loc[k, 'size']):,}", va="center", ha="left", fontsize=8, color=INK, linespacing=1.25)
+        ax1.text(p + 0.08, y, f"{p:.2f}%\n{int(g.loc[k, 'sum']):,} of\n{int(g.loc[k, 'size']):,}", va="center", ha="left", fontsize=8, color=INK, linespacing=1.25)
     ax1.set_yticks(ys, [n for _, n in names])
-    ax1.set_xlim(0, max(prev) * 1.75)
+    ax1.set_xlim(0, max(prev) * 1.5)
     ax1.set_xlabel("Chagas-positive records (%)")
-    ax1.set_title("(a) CODE-15% prevalence by record length")
+    ax1.set_title("(a) Prevalence by record length")
     ax1.grid(axis="y", visible=False)
     ax1.tick_params(axis="y", length=0)
 
-    order = [("row0", "Original entry"), ("B0", "Round-1 baseline (B0)"), ("M1", "+ matched negatives"), ("W1", "+ 5 s windows"), ("MW_a1.00", "+ both")]
-    ys = np.arange(len(order))[::-1]
-    for y, (key, _) in zip(ys, order):
-        d = gaps[key]
-        ax2.plot([d["neg_mean_long"], d["neg_mean_short"]], [y, y], color=AXIS, lw=1.4, zorder=2, solid_capstyle="round")
-        ax2.scatter(d["neg_mean_long"], y, s=74, color=BLUE_LIGHT, marker="s", zorder=3, edgecolor="white", linewidth=1.2)
-        ax2.scatter(d["neg_mean_short"], y, s=26, color=BLUE_DARK, marker="o", zorder=4, edgecolor="white", linewidth=0.9)
-        ax2.text(0.99, y, f"gap {d['gap']:+.2f}", va="center", ha="right", fontsize=8, color=INK2, transform=ax2.get_yaxis_transform())
-    ax2.set_yticks(ys, [n for _, n in order])
-    ax2.set_xlim(0.0, 1.0)
-    ax2.set_ylim(-0.6, len(order) - 0.4)
-    ax2.set_xlabel("Mean predicted probability, CODE-15% negatives")
-    ax2.set_title("(b) Models score negatives by their length")
+    rounds = [[("step0", "Original entry (step 0)"), ("B0", "Baseline (B0)")],
+              [("M1", "B0 + matched negatives (M1)"), ("W1", "B0 + 5 s windows (W1)"), ("MW", "B0 + both (MW)")],
+              [("B0p", "Re-trained baseline (B0\u2032)"), ("W1p", "B0\u2032 + 5 s windows (W1\u2032)"), ("W1R", "W1\u2032 + ranking loss (W1R)")],
+              [("MWR", "W1R + matched neg. (MWR)"), ("F1", "W1\u2032, frozen encoder (F1)")]]
+    ticks, labels, y = [], [], 0.0
+    for block in rounds:
+        for key, label in block:
+            values = cue_runs.loc[cue_runs["config"] == key, "length_auroc"].to_numpy()
+            if len(values) > 1:
+                ax2.scatter(values, [y] * len(values), s=13, color=MUTED, marker="o", zorder=2, linewidth=0)
+            ax2.scatter(values.mean(), y, s=42, color=BLUE, marker="o", zorder=3, edgecolor="white", linewidth=1.1)
+            ax2.text(1.03, y, f"{values.mean():.2f}", va="center", ha="left", fontsize=8, color=INK2, transform=ax2.get_yaxis_transform())
+            ticks.append(y); labels.append(label)
+            y -= 1.0
+        y -= 0.35  # a little air between the rounds
+    ax2.axvline(0.5, color=MUTED, lw=0.9, zorder=1)
+    ax2.set_yticks(ticks, labels)
+    ax2.set_xlim(0.46, 0.94)
+    ax2.set_xticks([0.5, 0.6, 0.7, 0.8, 0.9])
+    ax2.set_ylim(ticks[-1] - 0.6, 0.6)
+    ax2.set_xlabel("Length-cue AUROC")
+    ax2.set_title("(b) Short against long negatives")
     ax2.grid(axis="y", visible=False)
     ax2.tick_params(axis="y", length=0)
-    handles = [Line2D([], [], marker="o", color="none", markerfacecolor=BLUE_DARK, markeredgecolor="white", markersize=7, label="Short records (S7, < 7.5 s)"),
-               Line2D([], [], marker="s", color="none", markerfacecolor=BLUE_LIGHT, markeredgecolor="white", markersize=7, label="Long records (S10, \u2265 9.9 s)")]
-    ax2.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.45, -0.3), ncol=2, handletextpad=0.2, columnspacing=1.4)
+    handles = [Line2D([], [], marker="o", color="none", markerfacecolor=MUTED, markeredgecolor="none", markersize=4, label="single seed"),
+               Line2D([], [], marker="o", color="none", markerfacecolor=BLUE, markeredgecolor="white", markersize=7, label="mean of seeds")]
+    ax2.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.4, -0.2), ncol=2, handletextpad=0.2, columnspacing=1.2)
     fig.savefig(out)
     plt.close(fig)
 
@@ -436,17 +453,16 @@ def tab_data(split: pd.DataFrame, out: Path) -> None:
         "Source & Record length & Records & Positive & Records & Positive & (\\%) \\\\\n\\hline\n" + body + "\n\\end{tabular}\n")
 
 
-def tab_ladder(agg: pd.DataFrame, gaps: Dict[str, Dict[str, float]], out: Path) -> None:
+def tab_ladder(agg: pd.DataFrame, cue: Dict[str, float], out: Path) -> None:
     rows = []
     for group, runs, _, tex in LADDER:
         a = agg[agg["group"] == group].set_index("view")
-        g = gaps["ladder:" + group]
         rows.append(f"{tex} & {f3(a.loc['A','challenge_mean'])} & {f3(a.loc['A','auroc_mean'])} & {f3(a.loc['B','auroc_mean'])} & "
-                    f"{f3(a.loc['S7','challenge_mean'])} & {f3(a.loc['S7','auroc_mean'])} & {f3(a.loc['S10','auroc_mean'])} & ${g['gap']:+.2f}$ \\\\")
+                    f"{f3(a.loc['S7','challenge_mean'])} & {f3(a.loc['S7','auroc_mean'])} & {f3(a.loc['S10','auroc_mean'])} & {cue[CUE_KEY[group]]:.2f} \\\\")
     out.write_text(
         "\\begin{tabular}{l c c c c c c c}\n\\hline\n"
         " & \\multicolumn{2}{c}{Pooled (A)} & Pooled (B) & \\multicolumn{2}{c}{Short records (S7, $<$ 7.5 s)} & Long records (S10, $\\geq$ 9.9 s) & Length-cue \\\\\n"
-        "Configuration & TPR@5\\% & AUROC & AUROC & TPR@5\\% & AUROC & AUROC & gap \\\\\n\\hline\n" + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
+        "Configuration & TPR@5\\% & AUROC & AUROC & TPR@5\\% & AUROC & AUROC & AUROC \\\\\n\\hline\n" + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
 
 
 def tab_lr(agg: pd.DataFrame, best_epoch: Dict[str, float], out: Path) -> None:
@@ -461,21 +477,20 @@ def tab_lr(agg: pd.DataFrame, best_epoch: Dict[str, float], out: Path) -> None:
         "learning rate & TPR@5\\% & AUROC & TPR@5\\% & AUROC & Ensemble TPR@5\\% & epoch \\\\\n\\hline\n" + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
 
 
-def tab_round2(r2: pd.DataFrame, gaps: Dict[str, Dict[str, float]], out: Path, labels: Dict[str, str] = R2_TEX) -> None:
-    """Round-2 table; with ``labels=ALPHA_TEX`` only the baseline and the three alpha rows."""
+def tab_round2(r2: pd.DataFrame, gaps: Dict[str, Dict[str, float]], cue: Dict[str, float], out: Path) -> None:
     rows = []
-    for key in labels:
+    for key, label in R2_TEX.items():
         v = r2[r2["group"] == key].set_index("view")
         s7, sp, a = v.loc["S7"], v.loc["S10+"], v.loc["A"]
         if key == "B0":
             d1, d2, d3 = "--", "--", "--"
         else:
             d1, d2, d3 = pm(s7["d_challenge"], s7["d_challenge_se"]), pm(s7["d_auroc"], s7["d_auroc_se"]), pm(sp["d_auroc"], sp["d_auroc_se"])
-        rows.append(f"{labels[key]} & {f3(a['challenge_mean'])} & {f3(s7['challenge_mean'])} & {d1} & {f3(s7['auroc_mean'])} & {d2} & {f3(sp['auroc_mean'])} & {d3} & ${gaps[key]['gap']:+.2f}$ \\\\")
+        rows.append(f"{label} & {f3(a['challenge_mean'])} & {f3(s7['challenge_mean'])} & {d1} & {f3(s7['auroc_mean'])} & {d2} & {f3(sp['auroc_mean'])} & {d3} & ${gaps[key]['gap']:+.2f}$ & {cue[R2_CUE_KEY[key]]:.2f} \\\\")
     out.write_text(
-        "\\begin{tabular}{l c c c c c c c c}\n\\hline\n"
-        " & Pooled & \\multicolumn{4}{c}{Short records (S7, $<$ 7.5 s)} & \\multicolumn{2}{c}{Mixed-source 10 s set (S10+)} & Length- \\\\\n"
-        "Configuration & TPR@5\\% & TPR@5\\% & $\\Delta$ & AUROC & $\\Delta$ & AUROC & $\\Delta$ & cue gap \\\\\n\\hline\n"
+        "\\begin{tabular}{l c c c c c c c c c}\n\\hline\n"
+        " & Pooled & \\multicolumn{4}{c}{Short records (S7, $<$ 7.5 s)} & \\multicolumn{2}{c}{Mixed-source 10 s set (S10+)} & \\multicolumn{2}{c}{Length cue} \\\\\n"
+        "Configuration & TPR@5\\% & TPR@5\\% & $\\Delta$ & AUROC & $\\Delta$ & AUROC & $\\Delta$ & gap & AUROC \\\\\n\\hline\n"
         + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
 
 
@@ -521,21 +536,36 @@ def source_gap(runs: Sequence[str], durations: pd.DataFrame) -> float:
     return float(np.mean(vals))
 
 
-def tab_round3(r3: pd.DataFrame, gaps: Dict[str, Dict[str, float]], sgaps: Dict[str, float], out: Path) -> None:
+def tab_round3(r3: pd.DataFrame, cue: Dict[str, float], out: Path) -> None:
+    """Main-text round-3 table: the two decision metrics, S10 and the length cue."""
     rows = []
-    for key in R3_RUNS:
+    for key, label in R3_TEX.items():
+        v = r3[r3["group"] == key].set_index("view")
+        s7, sp, s10 = v.loc["S7"], v.loc["S10+"], v.loc["S10"]
+        d7, dp, d10 = ("--", "--", "--") if key == "B0" else (
+            pm(s7["d_challenge"], s7["d_challenge_se"]), pm(sp["d_auroc"], sp["d_auroc_se"]), pm(s10["d_auroc"], s10["d_auroc_se"]))
+        rows.append(f"{label} & {f3(s7['challenge_mean'])} & {d7} & {f3(sp['auroc_mean'])} & {dp} & {f3(sp['ens_auroc'])} & {f3(s10['auroc_mean'])} & {d10} & {cue[R3_CUE_KEY[key]]:.2f} \\\\")
+    out.write_text(
+        "\\begin{tabular}{l c c c c c c c c}\n\\hline\n"
+        " & \\multicolumn{2}{c}{Short records (S7)} & \\multicolumn{3}{c}{Mixed-source 10 s set (S10+), AUROC} & \\multicolumn{2}{c}{CODE-15\\% 10 s (S10), AUROC} & Length-cue \\\\\n"
+        "Configuration & TPR@5\\% & $\\Delta$ & mean & $\\Delta$ & ensemble & mean & $\\Delta$ & AUROC \\\\\n\\hline\n"
+        + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
+
+
+def tab_round3_full(r3: pd.DataFrame, gaps: Dict[str, Dict[str, float]], sgaps: Dict[str, float], cue: Dict[str, float], out: Path) -> None:
+    """Supplementary round-3 table: every column, the mean-probability gaps included."""
+    rows = []
+    for key, label in R3_TEX.items():
         v = r3[r3["group"] == key].set_index("view")
         s7, sp, s10, a = v.loc["S7"], v.loc["S10+"], v.loc["S10"], v.loc["A"]
-        if key == "B0":
-            d1, d2, d3, d4 = "--", "--", "--", "--"
-        else:
-            d1, d2, d3 = pm(s7["d_challenge"], s7["d_challenge_se"]), pm(s7["d_auroc"], s7["d_auroc_se"]), pm(sp["d_auroc"], sp["d_auroc_se"])
-            d4 = pm(s10["d_auroc"], s10["d_auroc_se"])
-        rows.append(f"{R3_TEX[key]} & {f3(a['challenge_mean'])} & {f3(s7['challenge_mean'])} & {d1} & {f3(s7['auroc_mean'])} & {d2} & {f3(sp['auroc_mean'])} & {d3} & {f3(sp['ens_auroc'])} & {f3(s10['auroc_mean'])} & {d4} & ${gaps[key]['gap']:+.2f}$ & ${sgaps[key]:+.2f}$ \\\\")
+        d1, d2, d3, d4 = ("--",) * 4 if key == "B0" else (
+            pm(s7["d_challenge"], s7["d_challenge_se"]), pm(s7["d_auroc"], s7["d_auroc_se"]),
+            pm(sp["d_auroc"], sp["d_auroc_se"]), pm(s10["d_auroc"], s10["d_auroc_se"]))
+        rows.append(f"{label} & {f3(a['challenge_mean'])} & {f3(s7['challenge_mean'])} & {d1} & {f3(s7['auroc_mean'])} & {d2} & {f3(sp['auroc_mean'])} & {d3} & {f3(sp['ens_auroc'])} & {f3(s10['auroc_mean'])} & {d4} & ${gaps[key]['gap']:+.2f}$ & {cue[R3_CUE_KEY[key]]:.2f} & ${sgaps[key]:+.2f}$ \\\\")
     out.write_text(
-        "\\begin{tabular}{l c c c c c c c c c c c c}\n\\hline\n"
-        " & Pooled & \\multicolumn{4}{c}{Short records (S7, $<$ 7.5 s)} & \\multicolumn{3}{c}{Mixed-source 10 s set (S10+) AUROC} & \\multicolumn{2}{c}{CODE-15\\% 10 s (S10) AUROC} & Length- & Source \\\\\n"
-        "Configuration & TPR@5\\% & TPR@5\\% & $\\Delta$ & AUROC & $\\Delta$ & mean & $\\Delta$ & ensemble & mean & $\\Delta$ & cue gap & gap \\\\\n\\hline\n"
+        "\\begin{tabular}{l c c c c c c c c c c c c c}\n\\hline\n"
+        " & Pooled & \\multicolumn{4}{c}{Short records (S7)} & \\multicolumn{3}{c}{S10+, AUROC} & \\multicolumn{2}{c}{S10, AUROC} & \\multicolumn{2}{c}{Length cue} & Source \\\\\n"
+        "Configuration & TPR@5\\% & TPR@5\\% & $\\Delta$ & AUROC & $\\Delta$ & mean & $\\Delta$ & ensemble & mean & $\\Delta$ & gap & AUROC & gap \\\\\n\\hline\n"
         + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
 
 
@@ -612,6 +642,11 @@ def numbers_r3(r3: pd.DataFrame, gaps: Dict[str, Dict[str, float]], sgaps: Dict[
     # Validation positives by format: checkpoints are selected within 7.34 s CODE-15 records (S7)
     # because the 10 s format (CODE-15 and SaMi-Trop records of at least 9.9 s) has few positives.
     macro("rThreeValPosSseven", f"{sum(r['n'] for r in val if int(r['label']) == 1 and r['length_group'] == 'short' and str(r['source']).upper().startswith('CODE')):,}")
+    macro("rThreeValPosStenCode", f"{sum(r['n'] for r in val if int(r['label']) == 1 and r['length_group'] == 'long' and str(r['source']).upper().startswith('CODE')):,}")
+    macro("rThreeValPosSami", f"{sum(r['n'] for r in val if str(r['source']).upper().startswith('SAMI')):,}")
+    macro("rThreeValPosSamiLong", f"{sum(r['n'] for r in val if r['length_group'] == 'long' and str(r['source']).upper().startswith('SAMI')):,}")
+    n_pos = {sp: sum(r["n"] for r in man["data_summary"] if r["split"] == sp and int(r["label"]) == 1) for sp in ("train", "val")}
+    macro("rThreeValPosShare", f"{100 * n_pos['val'] / (n_pos['train'] + n_pos['val']):.1f}")
     macro("rThreeValPosStenPlus", f"{sum(r['n'] for r in val if int(r['label']) == 1 and r['length_group'] == 'long'):,}")
     macro("rThreeValPrev", f"{100 * sum(r['n'] for r in val if int(r['label']) == 1) / sum(r['n'] for r in val):.2f}")
     # Variant-vs-W1 and ensemble-size comparisons (second aggregate call with --baseline W1).
@@ -628,7 +663,9 @@ def numbers_r3(r3: pd.DataFrame, gaps: Dict[str, Dict[str, float]], sgaps: Dict[
             macro(nm + "VsWoneDStenPlusAuc", f"${W(key, 'S10+', 'd_auroc'):+.3f} \\pm {W(key, 'S10+', 'd_auroc_se'):.3f}$")
             macro(nm + "VsWoneDEnsStenPlusAuc", f"${W(key, 'S10+', 'd_ens_auroc'):+.3f} \\pm {W(key, 'S10+', 'd_ens_auroc_se'):.3f}$")
             macro(nm + "VsWoneDEnsSseven", f"${W(key, 'S7', 'd_ens_challenge'):+.3f} \\pm {W(key, 'S7', 'd_ens_challenge_se'):.3f}$")
-        # W1R's margin over W1 on S7 TPR@5%, in paired-bootstrap SEs (the second clause of the round-3 rule)
+        # W1R's margin over W1 on S7 TPR@5% (the second clause of the round-3 rule): four decimals,
+        # and in paired-bootstrap SEs
+        macro("rThreeWoneRVsWoneDSsevenFour", f"${W('W1R', 'S7', 'd_challenge'):+.4f} \\pm {W('W1R', 'S7', 'd_challenge_se'):.4f}$")
         macro("rThreeWoneRVsWoneNse", f"{W('W1R', 'S7', 'd_challenge') / W('W1R', 'S7', 'd_challenge_se'):.1f}")
     # The entry trained as one train_model.py call (3 members) and its wall time (REPRODUCE section 9).
     entry = RES / "entry_final_r3"
@@ -637,6 +674,10 @@ def numbers_r3(r3: pd.DataFrame, gaps: Dict[str, Dict[str, float]], sgaps: Dict[
         macro("entrySseven", f3(es.loc["S7", "challenge"])); macro("entrySsevenAuc", f3(es.loc["S7", "auroc"]))
         macro("entryStenPlusAuc", f3(es.loc["S10+", "auroc"])); macro("entryA", f3(es.loc["A", "challenge"]))
         macro("entryStenAuc", f3(es.loc["S10", "auroc"]))
+        # interval from the patient-level re-scoring (summary.csv of the entry is resampled by record)
+        rs = pd.read_csv(RES / "RESCORED_runs.csv")
+        ten = rs[(rs["run"] == "entry_final_r3") & (rs["predictions"] == "A") & (rs["view"] == "S10")].iloc[0]
+        macro("entryStenAucLo", f3(ten["auroc_lo"])); macro("entryStenAucHi", f3(ten["auroc_hi"]))
         # Record-level TPR@5% against patient-level sensitivity (repeated examinations in the top 5%).
         lines.extend(top5_patient_macros(load_predictions("entry_final_r3", durations), split))
         # The entry groups PTB-XL by record (no metadata table in the organisers' folder), so its
@@ -656,9 +697,9 @@ def numbers_r3(r3: pd.DataFrame, gaps: Dict[str, Dict[str, float]], sgaps: Dict[
 
 def numbers_filter(agg_a: pd.DataFrame, agg_c: pd.DataFrame, out: Path) -> None:
     """Macros for the cleaner (band-pass) ablation: view-A and view-C Challenge scores of ladder
-    steps 1, 1b, 5b, 5c, 5d (experiments/README.md 'Batch 1: cleaner ablation')."""
+    steps 0, 1, 1b, 3, 5b, 5c, 5d (experiments/README.md 'Batch 1: cleaner ablation')."""
     lines = ["% generated by paper/make_assets.py -- do not edit"]
-    names = {"row1_defect_fixes": "FiltRowOne", "row1b_neurokit": "FiltRowOneB", "row5b_no_demographics": "FiltRowFiveB",
+    names = {"row1_defect_fixes": "FiltRowOne", "row1b_neurokit": "FiltRowOneB", "row3_augmentation": "FiltRowThree", "row5b_no_demographics": "FiltRowFiveB",
              "row5c_bandpass45": "FiltRowFiveC", "row5d_neurokit": "FiltRowFiveD", "row0_baseline": "FiltRowZero"}
     for group, nm in names.items():
         a = agg_a[(agg_a["group"] == group) & (agg_a["view"] == "A")]
@@ -673,6 +714,9 @@ def numbers_filter(agg_a: pd.DataFrame, agg_c: pd.DataFrame, out: Path) -> None:
 
 
 CAPACITY = 0.05  # the Challenge's testing capacity: the top 5% of records
+# Hidden test cohorts before any oversampling: (records, prevalence), Reyna et al. 2025 (arXiv:2510.02202), tables 1 and 2.
+# The organisers oversampled the negatives of REDS-II (to 13,720 records) and SaMi-Trop 3 (to 53,444), not ELSA-Brasil.
+HIDDEN_COHORTS = {"Reds": (560, 0.5000), "Sami": (3854, 0.2850), "Elsa": (13739, 0.0204)}
 HIDDEN_PREVALENCE = 0.02  # hidden test cohorts after the organisers' oversampling of negatives (Reyna et al., table 2)
 
 
@@ -702,6 +746,17 @@ def numbers_external(out: Path) -> None:
     for cohort, suffix in (("test-reds-ii", "Reds"), ("test-samitrop-iii", "Sami"), ("test-elsa-brasil", "Elsa")):
         tpr = float(ext[(ext["entry"] == "final_r3") & (ext["cohort"] == cohort)].iloc[0]["challenge_score"])
         lines.append(f"\\newcommand{{\\ppv{suffix}}}{{{100 * tpr * HIDDEN_PREVALENCE / CAPACITY:.0f}\\%}}")
+        # positives in the cohort, positives found (TPR@5% times positives) and the binomial SE of the
+        # post-Challenge score that follows from the number of positives alone
+        records, prevalence = HIDDEN_COHORTS[suffix]
+        positives = round(records * prevalence)
+        lines.append(macro("extN" + suffix, f"{records:,}"))
+        lines.append(macro("extPos" + suffix, f"{positives:,}"))
+        lines.append(macro("extNeg" + suffix, f"{records - positives:,}"))
+        lines.append(macro("extSe" + suffix, f"{np.sqrt(tpr * (1 - tpr) / positives):.3f}"))
+        for entry, prefix in (("original", "extOrig"), ("final_r3", "extNew"), ("hackathon", "extHack")):
+            score = float(ext[(ext["entry"] == entry) & (ext["cohort"] == cohort)].iloc[0]["challenge_score"])
+            lines.append(macro(f"{prefix}{suffix}K", f"{round(score * positives):,}"))
     out.write_text("\n".join(lines) + "\n")
 
 
@@ -867,6 +922,214 @@ def numbers(split, dur, agg, r2, r2c, gaps, best_epoch, dur_only, out: Path) -> 
     out.write_text("% generated by paper/make_assets.py -- do not edit\n" + "\n".join(m) + "\n")
 
 
+# ---------------------------------------------------------------------------
+# rounds 4 and 5, the two-level SEs and the length association (numbers_r5.tex)
+# ---------------------------------------------------------------------------
+def signed(d: float, digits: int = 3) -> str:
+    return f"${d:+.{digits}f}$"
+
+
+def two_level_rows() -> pd.DataFrame:
+    return pd.read_csv(RES / "TWO_LEVEL.csv").set_index(["a", "b", "view", "metric"])
+
+
+def epochs_run(config: str) -> List[int]:
+    """Epochs each seed ran before early stopping: stage 1 for the frozen runs, stage 2 for the others."""
+    if config in ("F1", "F1R"):
+        conv = pd.read_csv(RES / "R5_CONVERGENCE.csv")
+        return conv.loc[conv["group"] == config, "epochs_run"].tolist()
+    return [len(stage2_history(run)[0]) for run in CONFIGURATIONS[config]]
+
+
+def tab_frozen(cue: Dict[str, float], out: Path) -> None:
+    """Round 5: the frozen encoder against two-stage fine-tuning, seed mean +/- sd and difference (paired; two-level SE)."""
+    two = two_level_rows()
+    columns = [("S7", "challenge"), ("S7", "auroc"), ("S10+", "auroc"), ("S10", "auroc")]
+    blocks = []
+    for tuned, frozen, frozen_label, tuned_label in (("W1p", "F1", "Frozen encoder (F1)", "Fine-tuned (W1$'$)"),
+                                                     ("W1R", "F1R", "Frozen, ranking loss (F1R)", "Fine-tuned, ranking loss (W1R)")):
+        rows = [two.loc[(tuned, frozen, view, metric)] for view, metric in columns]
+
+        def line(label: str, side: str, config: str) -> str:
+            cells = [f"${r['mean_' + side]:.3f} \\pm {r['sd_' + side]:.3f}$" for r in rows]
+            lo, hi = min(epochs_run(config)), max(epochs_run(config))
+            return f"{label} & {' & '.join(cells)} & {cue[config]:.2f} & {lo if lo == hi else f'{lo}--{hi}'} \\\\"
+
+        diff = " & ".join(f"{signed(r['d'])} ({r['se_paired']:.3f}; {r['se_two_level']:.3f})" for r in rows)
+        blocks.append("\n".join([line(frozen_label, "b", frozen), line(tuned_label, "a", tuned), f"\\quad difference & {diff} & & \\\\"]))
+    out.write_text(
+        "\\begin{tabular}{l c c c c c c}\n\\hline\n"
+        " & \\multicolumn{2}{c}{Short records (S7)} & S10+ & S10 & Length-cue & Epochs \\\\\n"
+        "Configuration & TPR@5\\% & AUROC & AUROC & AUROC & AUROC & run \\\\\n\\hline\n" + "\n\\hline\n".join(blocks) + "\n\\hline\n\\end{tabular}\n")
+
+
+def tab_round4(r4: pd.DataFrame, cue: Dict[str, float], out: Path) -> None:
+    labels = {"W1R": "W1R (reference)", "W1Rx5": "\\quad W1R with 5 seeds", "MWR": "+ matched negatives (MWR)", "W1RS": "without PTB-XL (W1RS)"}
+    rows = []
+    for key, label in labels.items():
+        v = r4[r4["group"] == key].set_index("view")
+        s7, sp, s10 = v.loc["S7"], v.loc["S10+"], v.loc["S10"]
+        d7, dp, d10 = ("--",) * 3 if key == "W1R" else (
+            pm(s7["d_ens_challenge"], s7["d_ens_challenge_se"]), pm(sp["d_ens_auroc"], sp["d_ens_auroc_se"]), pm(s10["d_ens_auroc"], s10["d_ens_auroc_se"]))
+        rows.append(f"{label} & {f3(s7['challenge_mean'])} & {f3(s7['ens_challenge'])} & {d7} & {f3(sp['auroc_mean'])} & {f3(sp['ens_auroc'])} & {dp} & "
+                    f"{f3(s10['auroc_mean'])} & {f3(s10['ens_auroc'])} & {d10} & {cue[key]:.2f} \\\\")
+    out.write_text(
+        "\\begin{tabular}{l c c c c c c c c c c}\n\\hline\n"
+        " & \\multicolumn{3}{c}{S7, TPR@5\\%} & \\multicolumn{3}{c}{S10+, AUROC} & \\multicolumn{3}{c}{S10, AUROC} & Length-cue \\\\\n"
+        "Configuration & mean & ensemble & $\\Delta$ & mean & ensemble & $\\Delta$ & mean & ensemble & $\\Delta$ & AUROC \\\\\n\\hline\n"
+        + "\n".join(rows) + "\n\\hline\n\\end{tabular}\n")
+
+
+def tab_twolevel(out: Path) -> None:
+    labels = [("W1p", "F1", "W1$'$ $-$ F1"), ("W1R", "F1R", "W1R $-$ F1R"), ("W1p", "B0p", "W1$'$ $-$ B0$'$"),
+              ("W1R", "W1p", "W1R $-$ W1$'$"), ("MWR", "W1R", "MWR $-$ W1R"), ("W1", "B0", "W1 $-$ B0 (round 2)")]
+    metrics = [("S7", "challenge", "S7 TPR@5\\%"), ("S10+", "auroc", "S10+ AUROC"), ("S10", "auroc", "S10 AUROC")]
+    two, blocks = two_level_rows(), []
+    for a, b, label in labels:
+        lines = []
+        for i, (view, metric, name) in enumerate(metrics):
+            r = two.loc[(a, b, view, metric)]
+            lines.append(f"{label if i == 0 else ''} & {name} & {signed(r['d'])} & {r['se_paired']:.3f} & {r['sd_a']:.3f} & {r['sd_b']:.3f} & "
+                         f"{r['se_two_level']:.3f} & {int(r['seed_pairs_same_sign'])} of {int(r['seed_pairs'])} \\\\")
+        blocks.append("\n".join(lines))
+    out.write_text(
+        "\\begin{tabular}{l l c c c c c c}\n\\hline\n"
+        " & & & Paired & \\multicolumn{2}{c}{SD over seeds} & Two-level & Seed pairs with \\\\\n"
+        "Comparison & Score & Difference & SE & first & second & SE & the same sign \\\\\n\\hline\n" + "\n\\hline\n".join(blocks) + "\n\\hline\n\\end{tabular}\n")
+
+
+def tab_length(assoc: pd.DataFrame, out: Path) -> None:
+    f = pd.read_csv(RES / "LENGTH_ASSOCIATION_formats.csv").set_index("length_group")
+    order = ("short", "mid", "long")
+    body = [("Records", lambda r: f"{int(r['records']):,}"), ("Labelled positive (\\%)", lambda r: f"{r['positive_pct']:.2f}"),
+            ("Mean age (years)", lambda r: f"{r['age_mean']:.1f}"), ("Men (\\%)", lambda r: f"{r['male_pct']:.1f}"),
+            ("Right bundle branch block (\\%)", lambda r: f"{r['rbbb_pct']:.1f}"), ("Normal ECG (\\%)", lambda r: f"{r['normal_pct']:.1f}")]
+    top = "\n".join(f"{name} & {' & '.join(fmt(f.loc[k]) for k in order)} \\\\" for name, fmt in body)
+
+    def rate(first: str, second: str) -> str:
+        r = assoc.loc[f"agree_{first}_{second}"]
+        return f"{100 * r['value']:.0f}\\% ({int(r['k']):,} of {int(r['n']):,})"
+
+    bottom = "\n".join(f"\\quad given a positive {first} record & {rate(first, 'short')} & & {rate(first, 'long')} \\\\" for first in ("short", "long"))
+    out.write_text(
+        "\\begin{tabular}{l c c c}\n\\hline\n"
+        " & Short ($<7.5$ s) & 7.5--9.9 s & Long ($\\geq 9.9$ s) \\\\\n\\hline\n" + top + "\n\\hline\n"
+        "\\multicolumn{4}{l}{Other records of the same patient labelled positive} \\\\\n" + bottom + "\n\\hline\n\\end{tabular}\n")
+
+
+def short_record_macros() -> List[str]:
+    """The held-out records shorter than 5 s: their number, and how much their handling moves the entry's TPR@5%."""
+    scores = pd.read_csv(RES / "SHORT_RECORDS.csv")
+    entry = scores[(scores["model"] == "entry") & (scores["variant"] != "published")]
+    assert set(entry["variant"]) == {"lt5_removed", "tile"} and set(entry["view"]) == {"A", "B", "S7"}
+    subset = pd.read_csv(RES / "SHORT_RECORDS_subset.csv").set_index("model").loc["entry"]
+    held_out = load_predictions("entry_final_r3", scoring.load_durations())
+    short = held_out[held_out["duration_s"] < 5.0]
+    n_code = int(short["source"].astype(str).str.startswith("CODE").sum())
+    assert len(short) == int(subset["n"]) and int(subset["positives_code15"]) == 0
+    return [macro("nTestUnderFive", f"{len(short):,}"), macro("nTestUnderFiveCode", f"{n_code:,}"),
+            macro("nTestUnderFiveSami", f"{len(short) - n_code:,}"), macro("nTestUnderFivePos", f"{int(subset['positives'])}"),
+            macro("shortRecMaxDelta", f"{entry['d_challenge'].abs().max():.4f}")]
+
+
+def frozen_run_macros() -> List[str]:
+    """How the frozen-encoder runs of round 5 stopped, and where the fine-tuned checkpoints came from."""
+    epochs = epochs_run("F1") + epochs_run("F1R")
+    later, rates = [], []
+    for run in CONFIGURATIONS["F1"] + CONFIGURATIONS["F1R"]:
+        history = json.load(open(RES / run / "model" / "chagas_manifest.json"))["training"][0]["history"]
+        # the last record repeats the selected epoch (threshold calibration); the first is the one-epoch model
+        later += [h["val_challenge_s7"] for h in history[1:-1]]
+        log = pd.read_csv(RES / run / "model" / "metrics" / "member0" / "stage1" / "metrics.csv")
+        rate = log[next(c for c in log.columns if c.startswith("lr-"))].dropna()
+        rates.append(float(rate.iloc[-1] / rate.max()))
+    selected = [stage2_history(run)[1]["stage2"]["epoch"] + 1 for run in CONFIGURATIONS["W1p"] + CONFIGURATIONS["W1R"]]
+    return [macro("fOneEpochsMin", f"{min(epochs)}"), macro("fOneEpochsMax", f"{max(epochs)}"),
+            macro("fOneValLo", f"{min(later):.2f}"), macro("fOneValHi", f"{max(later):.2f}"),
+            macro("fOneLrMin", f"{100 * min(rates):.0f}"), macro("ftSelectedEpochMax", f"{max(selected)}")]
+
+
+def round5_assets(cue: Dict[str, float]) -> None:
+    """Tables and macros of rounds 4 and 5, the two-level SEs and the length association."""
+    r4, r5, r5r = (pd.read_csv(RES / name).set_index(["group", "view"]) for name in ("R4_TABLE_A.csv", "R5_TABLE_A.csv", "R5_TABLE_R_A.csv"))
+    two = two_level_rows()
+    assoc = pd.read_csv(RES / "LENGTH_ASSOCIATION.csv").set_index("item")
+    m: List[str] = []
+
+    # frozen encoder against fine-tuning
+    for table, frozen, tuned, baseline, name, diff in ((r5, "F1", "W1p", "W1", "fOne", "ftD"), (r5r, "F1R", "W1R", "W1R", "fOneR", "ftRD")):
+        for view, metric, suffix in (("S7", "challenge", "Sseven"), ("S7", "auroc", "SsevenAuc"), ("S10+", "auroc", "StenPlusAuc"), ("S10", "auroc", "StenAuc")):
+            row, level = table.loc[(frozen, view)], two.loc[(tuned, frozen, view, metric)]
+            # the aggregate table gives frozen minus fine-tuned; same resamples, so the SEs agree
+            assert abs(row[f"d_{metric}"] + level["d"]) < 1e-9 and abs(row[f"d_{metric}_se"] - level["se_paired"]) < 1e-6, (frozen, view, metric)
+            m += [macro(name + suffix, f3(row[f"{metric}_mean"])), macro(diff + suffix, signed(level["d"])),
+                  macro(diff + suffix + "Se", f3(level["se_paired"])), macro(diff + suffix + "SeTwo", f3(level["se_two_level"]))]
+    m += frozen_run_macros() + short_record_macros()
+
+    # length-cue AUROC
+    for key, name in {"step0": "RowZero", "B0": "Bz", "B0p": "BzP", "M1": "MOne", "W1": "Wone", "MW": "MW", "W1p": "WoneP", "W1R": "WoneR",
+                      "W1S": "WoneS", "MWR": "MWR", "F1": "Fone", "F1R": "FoneR", "entry": "Entry"}.items():
+        m.append(macro("lenAuc" + name, f"{cue[key]:.2f}"))
+    ladder = [cue[CUE_KEY[group]] for group, _, _, _ in LADDER if group.startswith("row")]
+    m += [macro("lenAucLadderMin", f"{min(ladder):.2f}"), macro("lenAucLadderMax", f"{max(ladder):.2f}")]
+
+    # two-level SEs of earlier comparisons; pairs of seeds of one configuration
+    for (a, b), name in {("W1p", "B0p"): "rThreeWoneDStenPlusAuc", ("W1", "B0"): "wOneDStenPlusAuc", ("MWR", "W1R"): "rFourMwrDStenPlusAuc"}.items():
+        m.append(macro(name + "SeTwo", f3(two.loc[(a, b, "S10+", "auroc")]["se_two_level"])))
+    m.append(macro("rThreeWoneDStenAucSeTwo", f3(two.loc[("W1p", "B0p", "S10", "auroc")]["se_two_level"])))
+    m.append(macro("rThreeWoneRVsWoneSeTwo", f3(two.loc[("W1R", "W1p", "S7", "challenge")]["se_two_level"])))
+    pairs = pd.read_csv(RES / "SEED_PAIRS.csv")
+    for view, name in (("S7", "Sseven"), ("S10+", "StenPlus")):
+        ratio = pairs.loc[pairs["view"] == view, "ratio"]
+        m.append(macro("seedPairFire" + name, f"{100 * (ratio > 1).mean():.0f}"))
+    m.append(macro("seedPairN", f"{int((pairs['view'] == 'S7').sum())}"))
+
+    # round 4
+    mwr, five = (lambda view: r4.loc[("MWR", view)]), (lambda view: r4.loc[("W1Rx5", view)])
+    m += [macro("rFourMwrDStenPlusAuc", pm(mwr("S10+")["d_auroc"], mwr("S10+")["d_auroc_se"])),
+          macro("rFourMwrDSseven", pm(mwr("S7")["d_challenge"], mwr("S7")["d_challenge_se"])),
+          macro("rFourMwrDStenAuc", pm(mwr("S10")["d_auroc"], mwr("S10")["d_auroc_se"])),
+          macro("rFourMwrEnsStenPlusAuc", f3(mwr("S10+")["ens_auroc"])),
+          macro("rFourMwrDEnsStenPlusAuc", pm(mwr("S10+")["d_ens_auroc"], mwr("S10+")["d_ens_auroc_se"])),
+          macro("rFourMwrDEnsSseven", pm(mwr("S7")["d_ens_challenge"], mwr("S7")["d_ens_challenge_se"])),
+          macro("rFourWfiveEnsSseven", f3(five("S7")["ens_challenge"])),
+          macro("rFourWfiveDEnsStenAuc", pm(five("S10")["d_ens_auroc"], five("S10")["d_ens_auroc_se"]))]
+
+    # the length association within CODE-15%
+    value = assoc["value"]
+    m += [macro("mhRatioAgeSex", f"{value['ratio_age_sex']:.1f}"), macro("mhRatioExam", f"{value['ratio_exam_id']:.1f}"),
+          macro("lenOddsRatio", f"{value['odds_ratio_adjusted']:.1f}"),
+          macro("labelAgreeShortShort", f"{100 * value['agree_short_short']:.0f}"), macro("labelAgreeShortLong", f"{100 * value['agree_short_long']:.0f}"),
+          macro("nStenHiddenPos", f"{int(value['hidden_positives_s10'])}"), macro("specAucFormats", f"{value['auroc_power_above_40hz']:.2f}"),
+          macro("sdLeadShort", f"{value['median_sd_lead_ii_short']:.0f}"), macro("sdLeadLong", f"{value['median_sd_lead_ii_long']:.0f}")]
+    s10 = pd.read_csv(RES / "LENGTH_ASSOCIATION_s10.csv").groupby("config").mean(numeric_only=True)
+    m += [macro("entryHiddenPosAuc", f"{s10.loc['entry', 'auroc_hidden_vs_negatives']:.2f}"),
+          macro("entryStenAucExcl", f3(s10.loc["entry", "auroc_hidden_excluded"])), macro("entryStenAucRelabel", f3(s10.loc["entry", "auroc_hidden_positive"]))]
+    for a, b, name in (("W1p", "F1", "ftDStenRelabel"), ("W1R", "F1R", "ftRDStenRelabel"), ("W1p", "B0p", "rThreeWoneDStenRelabel")):
+        d = s10.loc[a] - s10.loc[b]
+        assert d["auroc_published"] > 0 and d["auroc_hidden_positive"] > 0, "section 4.3 says the direction of this difference is unchanged"
+        m.append(macro(name, signed(d["auroc_hidden_positive"])))
+    m.append(macro("rThreeWoneDStenAucPoint", signed(two.loc[("W1p", "B0p", "S10", "auroc")]["d"])))
+    duration = pd.read_csv(RES / "DURATION_ONLY.csv").set_index("view")["auroc_best_direction"]
+    m.append(macro("durOnlyWithinMax", f"{duration[['S7', 'S10', 'S10+']].max():.2f}"))
+    hard = pd.read_csv(RES / "HARD_NEG_PROXY.csv")
+    hard = hard[hard["length_group"] == "CODE-15 short"].groupby("config")[["share_in_batch", "share_selected"]].mean() * 100
+    m.append(macro("batchNegShortShare", f"{hard.loc['W1p', 'share_in_batch']:.0f}"))
+    for config, name in (("W1p", "hardNegShortShare"), ("W1R", "hardNegShortShareR"), ("B0p", "hardNegShortShareBz")):
+        m.append(macro(name, f"{hard.loc[config, 'share_selected']:.0f}"))
+    sex = pd.read_csv(RES / "SEX_STRATA.csv").set_index(["view", "sex"])
+    for view, name in (("S7", "Sseven"), ("S10+", "StenPlus"), ("S10", "Sten")):
+        for s in ("F", "M"):
+            r = sex.loc[(view, s)]
+            m += [macro(f"entry{name}Auc{s}", f3(r["auroc"])), macro(f"entry{name}Auc{s}CI", f"{r['auroc_lo']:.3f}--{r['auroc_hi']:.3f}")]
+
+    tab_frozen(cue, PAPER / "tables" / "tab_frozen.tex")
+    tab_round4(r4.reset_index(), cue, PAPER / "tables" / "tab_round4.tex")
+    tab_twolevel(PAPER / "tables" / "tab_twolevel.tex")
+    tab_length(assoc, PAPER / "tables" / "tab_length.tex")
+    (PAPER / "numbers_r5.tex").write_text("% generated by paper/make_assets.py -- do not edit\n" + "\n".join(m) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--split", default=DEFAULT_SPLIT)
@@ -891,7 +1154,8 @@ def main() -> None:
     ref = load_predictions(B0_RUNS[0], durations)
     dur_only = {v: float(scoring.duration_only(ref, v)["auroc"]) for v in ("A", "B")}
 
-    fig_shortcut(split, gaps, PAPER / "figures" / "fig_shortcut.pdf")
+    cue = pd.read_csv(RES / "LENGTH_RANK.csv").set_index("config")["length_auroc_mean"].to_dict()
+    fig_shortcut(split, pd.read_csv(RES / "LENGTH_RANK_runs.csv"), PAPER / "figures" / "fig_shortcut.pdf")
     fig_inflation(agg, rescored, dur_only["B"], PAPER / "figures" / "fig_inflation.pdf")
     best_epoch = fig_stage2(PAPER / "figures" / "fig_stage2.pdf")
     fig_round2(r2, rescored, PAPER / "figures" / "fig_round2.pdf")
@@ -899,10 +1163,9 @@ def main() -> None:
         fig_layers(PAPER / "figures" / "fig_layers.pdf")
 
     tab_data(split, PAPER / "tables" / "tab_data.tex")
-    tab_ladder(agg, gaps, PAPER / "tables" / "tab_ladder.tex")
+    tab_ladder(agg, cue, PAPER / "tables" / "tab_ladder.tex")
     tab_lr(agg, best_epoch, PAPER / "tables" / "tab_lr.tex")
-    tab_round2(r2, gaps, PAPER / "tables" / "tab_round2.tex")
-    tab_round2(r2, gaps, PAPER / "tables" / "tab_alpha.tex", labels=ALPHA_TEX)
+    tab_round2(r2, gaps, cue, PAPER / "tables" / "tab_round2.tex")
     numbers(split, durations, agg, r2, r2c, gaps, best_epoch, dur_only, PAPER / "numbers.tex")
 
     # Round 3 (PLAN_R3.md) is optional until its table job has run.
@@ -913,11 +1176,13 @@ def main() -> None:
         gaps3 = {key: gap_of(runs, durations) for key, runs in R3_RUNS.items()}
         sgaps3 = {key: source_gap(runs, durations) for key, runs in R3_RUNS.items()}
         fig_round3(r3, rescored, PAPER / "figures" / "fig_round3.pdf")
-        tab_round3(r3, gaps3, sgaps3, PAPER / "tables" / "tab_round3.tex")
+        tab_round3(r3, cue, PAPER / "tables" / "tab_round3.tex")
+        tab_round3_full(r3, gaps3, sgaps3, cue, PAPER / "tables" / "tab_round3_full.tex")
         numbers_r3(r3, gaps3, sgaps3, rule, split, durations, PAPER / "numbers_r3.tex")
         print("wrote round-3 assets")
     else:
         (PAPER / "numbers_r3.tex").write_text("% round 3 not available yet: no experiments/results/R3_TABLE_A.csv\n")
+    round5_assets(cue)
     numbers_filter(agg, pd.read_csv(RES / "RESCORED_aggregate_C.csv"), PAPER / "numbers_filter.tex")
     if (RES / "EXTERNAL_SCORES.csv").is_file():
         numbers_external(PAPER / "numbers_ext.tex")

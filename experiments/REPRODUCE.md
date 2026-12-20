@@ -143,3 +143,24 @@ sbatch --dependency=afterok:$B experiments/batch_container_run.sh   # the three 
 
 Results land in `results/entry_final_r3/` (report, run_info, manifest with per-member `best_by_stage`) and
 `/juice2/scr2/kelvinkn/other_work/edwards/containers/run_<timestamp>/`.
+
+## 10. Rounds 4 and 5, and the length-cue and seed-variation analyses
+
+```bash
+A=$(sbatch --parsable experiments/batch_r5.sh)                      # F1 / F1R: frozen encoder, trained to stage 2's stopping rule
+sbatch --dependency=afterany:$A experiments/batch_r5_table.sh       # R5_TABLE_*, R5_VERDICT, R5_CONVERGENCE
+sbatch experiments/batch_r5_short.sh                                # SHORT_RECORDS* (records shorter than 5 s)
+sbatch experiments/batch_r5_checks.sh                               # CPU only, about 20 min; saved predictions and public metadata
+```
+
+Round 4 is `batch_r4.sh` and `batch_r4_table.sh` (PLAN_R4.md), round 5 PLAN_R5.md.  `batch_r5_checks.sh` runs three
+scripts over the configurations listed in `experiments/configurations.py`:
+
+| Script | Writes (`experiments/results/`) |
+|---|---|
+| `length_rank.py` | `LENGTH_RANK.csv`, `LENGTH_RANK_runs.csv` (length-cue AUROC), `DURATION_ONLY.csv`, `HARD_NEG_PROXY.csv` |
+| `length_association.py` | `LENGTH_ASSOCIATION.csv`, `_formats`, `_s10`, `_signal` (what public metadata and waveforms say about the length-label association) |
+| `two_level.py` | `TWO_LEVEL.csv`, `SEED_PAIRS.csv`, `SEX_STRATA.csv` |
+
+`length_association.py` needs `statsmodels` for one odds ratio.  `paper/make_assets.py` turns these files into
+`paper/numbers_r5.tex` and the tables of rounds 4 and 5.

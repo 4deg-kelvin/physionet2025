@@ -1,0 +1,14 @@
+\begin{tabular}{l c c c c c c}
+\hline
+ & \multicolumn{2}{c}{Short records (S7)} & S10+ & S10 & Length-cue & Epochs \\
+Configuration & TPR@5\% & AUROC & AUROC & AUROC & AUROC & run \\
+\hline
+Frozen encoder (F1) & $0.344 \pm 0.009$ & $0.773 \pm 0.005$ & $0.801 \pm 0.006$ & $0.720 \pm 0.004$ & 0.71 & 5--8 \\
+Fine-tuned (W1$'$) & $0.383 \pm 0.017$ & $0.794 \pm 0.006$ & $0.824 \pm 0.009$ & $0.752 \pm 0.016$ & 0.75 & 4 \\
+\quad difference & $+0.039$ (0.008; 0.014) & $+0.021$ (0.004; 0.006) & $+0.023$ (0.009; 0.011) & $+0.032$ (0.019; 0.021) & & \\
+\hline
+Frozen, ranking loss (F1R) & $0.343 \pm 0.005$ & $0.769 \pm 0.001$ & $0.802 \pm 0.006$ & $0.732 \pm 0.004$ & 0.69 & 4--5 \\
+Fine-tuned, ranking loss (W1R) & $0.389 \pm 0.020$ & $0.797 \pm 0.004$ & $0.827 \pm 0.016$ & $0.759 \pm 0.020$ & 0.73 & 4--5 \\
+\quad difference & $+0.047$ (0.011; 0.016) & $+0.028$ (0.005; 0.006) & $+0.025$ (0.008; 0.013) & $+0.027$ (0.015; 0.019) & & \\
+\hline
+\end{tabular}

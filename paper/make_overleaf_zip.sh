@@ -13,7 +13,7 @@ OUT="overleaf_$(date +%Y%m%d).zip"
 rm -f "$OUT"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-cp -f iop/iopjournal.cls iop/orcid.pdf refs.bib numbers.tex numbers_r3.tex numbers_ext.tex "$STAGE"/
+cp -f iop/iopjournal.cls iop/orcid.pdf refs.bib numbers*.tex "$STAGE"/
 for f in figures/*.pdf; do cp -f "$f" "$STAGE/figures_$(basename "$f")"; done
 for f in tables/*.tex; do cp -f "$f" "$STAGE/tables_$(basename "$f")"; done
 for t in main.tex supplement.tex; do

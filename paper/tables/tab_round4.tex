@@ -1,0 +1,11 @@
+\begin{tabular}{l c c c c c c c c c c}
+\hline
+ & \multicolumn{3}{c}{S7, TPR@5\%} & \multicolumn{3}{c}{S10+, AUROC} & \multicolumn{3}{c}{S10, AUROC} & Length-cue \\
+Configuration & mean & ensemble & $\Delta$ & mean & ensemble & $\Delta$ & mean & ensemble & $\Delta$ & AUROC \\
+\hline
+W1R (reference) & 0.389 & 0.410 & -- & 0.827 & 0.841 & -- & 0.759 & 0.773 & -- & 0.73 \\
+\quad W1R with 5 seeds & 0.390 & 0.421 & $+0.011 \pm 0.005$ & 0.825 & 0.844 & $+0.003 \pm 0.003$ & 0.757 & 0.780 & $+0.007 \pm 0.006$ & 0.72 \\
++ matched negatives (MWR) & 0.384 & 0.394 & $-0.016 \pm 0.007$ & 0.848 & 0.858 & $+0.017 \pm 0.007$ & 0.767 & 0.774 & $+0.001 \pm 0.012$ & 0.56 \\
+without PTB-XL (W1RS) & 0.380 & 0.396 & $-0.014 \pm 0.008$ & 0.811 & 0.837 & $-0.004 \pm 0.008$ & 0.731 & 0.754 & $-0.019 \pm 0.018$ & 0.73 \\
+\hline
+\end{tabular}

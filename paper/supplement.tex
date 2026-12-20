@@ -1,14 +1,17 @@
 % Supplementary material for the Physiological Measurement manuscript (main.tex).
-% Same rule as the main text: every number comes from numbers.tex, numbers_r3.tex or numbers_ext.tex,
+% Same rule as the main text: every number comes from a numbers*.tex file,
 % every table from tables/ and every figure from figures/, all written by paper/make_assets.py.
 % Build: bash paper/build.sh (compiles main.tex and this file).
 \documentclass{iopjournal}
 \usepackage{amsmath}
 \usepackage{graphicx}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \usepackage[round,authoryear]{natbib}
 \input{numbers}
 \input{numbers_r3}
 \input{numbers_ext}
+\input{numbers_r5}
 \newcommand{\tpr}{TPR@5\%}
 \newcommand{\Bp}{B0$'$}
 \newcommand{\Wp}{W1$'$}
@@ -17,8 +20,9 @@
 \renewcommand{\articletype}[1]{{\vspace*{-8mm}\noindent \Large \sf Physiological Measurement}
 
 \vspace{4mm}\noindent{\scriptsize \sf{\bfseries \MakeUppercase{#1}}}}
-% Sections are "Supplementary note 1" to "Supplementary note 7" (labels SN1-SN7), so that they cannot be
+% Sections are "Supplementary note 1" to "Supplementary note 8" (labels SN1-SN8), so that they cannot be
 % confused with S7, the view of short (< 7.5 s) CODE-15% records; figures and tables keep the prefix S.
+% main.tex cites tables S1, S3-S6 and figures S1 and S4 by number (\stab... macros there); update it if the order changes.
 \renewcommand{\thesection}{Supplementary note \arabic{section}:}
 \renewcommand{\thefigure}{S\arabic{figure}}
 \renewcommand{\thetable}{S\arabic{table}}
@@ -38,10 +42,36 @@
 \email{saman\_parvaneh@edwards.com}
 
 \vspace{6mm}
-\noindent\textit{Description.} Ablation steps and decision rules, learning-rate sweep, layer weights, full round-2 and round-3 results, ablation by length group, reconstruction, timing and reproducibility details, and views B and C.
+\noindent\textit{Description.} Configuration labels, ablation steps and decision rules, learning-rate sweep, layer weights, full results of rounds 2 to 5, ablation by length group, reconstruction, timing and reproducibility details, views B and C, and the length--label association in the public metadata.
 
 \vspace{3mm}
-\noindent This material accompanies the article ``Adapting ECG-FM for Chagas screening under a recording-length shortcut: internal evidence and hidden-cohort scores from the PhysioNet Challenge 2025''. Figure and table numbers carry the prefix S. Run names follow the main text: B0 is the end of the round-1 ladder, M1, W1 and MW the round-2 configurations, and \Bp{} and \Wp{} the baseline and fixed-window configuration re-trained under the fixed validation protocol of round 3.
+\noindent This material accompanies the article ``Adapting ECG-FM for Chagas screening under a recording-length shortcut: internal evidence and hidden-cohort scores from the PhysioNet Challenge 2025''. Figure and table numbers carry the prefix S. Run names follow the main text and are listed in table \ref{tab:glossary}.
+
+\begin{table}
+\caption{Configuration labels. Every configuration from B0 on has three seeds unless stated.}
+\centering
+\footnotesize
+\begin{tabular}{L{22mm} L{12mm} L{104mm}}
+\hline
+Label & Round & Definition \\
+\hline
+Steps 0 to 5c & 1 & The ablation ladder, from the re-created Challenge entry to the 0.5--45 Hz band-pass; single runs \\
+B0 & 1, 2 & Step 5c with the negative cap applied inside the training script; one padded 10 s input per record \\
+M1 & 2 & B0 with length-matched negatives \\
+W1 & 2 & B0 with fixed 5 s windows \\
+MW & 2 & B0 with both; $\alpha$ is the weight of the fine-tuned model in the interpolation with its stage-1 model, and $\alpha=1$ where no value is given \\
+\Bp, \Wp & 3 & B0 and W1 re-trained under the fixed validation protocol \\
+W1R & 3 & \Wp{} with the ranking loss \\
+W1S & 3 & \Wp{} trained without PTB-XL \\
+W1R, five seeds & 4 & W1R with two further seeds \\
+MWR & 4 & W1R with length-matched negatives \\
+W1RS & 4 & W1R trained without PTB-XL \\
+F1, F1R & 5 & \Wp{} and W1R with the encoder kept frozen: no stage 2, and stage 1 continued under the stopping rule of stage 2 \\
+Entry & -- & The post-Challenge entry: three W1R members trained in one call of the Challenge training script \\
+\hline
+\end{tabular}
+\label{tab:glossary}
+\end{table}
 
 \section{The ablation ladder and the decision rules in full}\label{SN1}
 \textit{The ablation ladder.} Round 1 built the model up from our Challenge entry one change at a time. Step 0 re-creates the entry: frozen encoder, age and sex concatenated to the pooled feature, hard labels and class-balanced sampling. Step 1 adds pipeline corrections (the working padding mask, and a vectorised band-pass filter in place of the original signal cleaner) and early stopping; step 2 the soft labels and class weighting; step 3 augmentation. Step 4 replaces the concatenation with feature-wise linear modulation (FiLM; \citealp{perez2018}), after the FiLM-style scale and shift from a demographic encoder of \citet{vansantvliet2025}: a small network, initialised to the identity, maps age and sex to a scale and a shift of the pooled feature. Step 5 adds stage-2 fine-tuning. Step 5b removes age and sex altogether and step 5c lowers the upper band-pass frequency from 100 to 45 Hz. Steps 0 to 5c were single runs on a fixed set of 100,000 training records. B0, the end of the ladder, is step 5c with the negative cap applied inside the training script, as the organisers would train it, with three seeds.
@@ -56,9 +86,13 @@
 
 \textit{Round 2; written 30 September 2026 in the round-2 plan (\texttt{PLAN\_R2.md}, section 5), recorded with the implementation on 1 October 2026, D-2026-10-01-1.} Primary: the mean S7 \tpr; co-primary: the S7 AUROC. A configuration replaces B0 if its S7 \tpr{} is higher by more than the SE of the difference, or its S7 AUROC is higher by more than 0.010 with its S7 \tpr{} not lower by more than one SE; in either case its S10+ AUROC must not be lower by more than that view's SE. If several qualify, the highest S7 \tpr{} wins, and the same rule picks among the interpolation weights of MW. The length-cue gap must shrink for M1, W1 and MW, or the change is not doing what it claims. Views A, B and C are reported and expected to fall. Outcome: none adopted.
 
-\textit{Round 3; 15 October 2026, D-2026-10-15-2, written after round 2's results.} Primary: the mean S10+ AUROC, against \Bp; guard: the S7 \tpr{} not lower than that of \Bp{} by more than one SE. \Wp{} is the candidate carried in. A variant (W1R, W1S) replaces it if it beats \Wp{} on S10+ AUROC by more than one SE while passing the guard, or beats \Wp{} on S7 \tpr{} by more than one SE without losing more than one SE of S10+ AUROC. Ties go to the simpler configuration; if \Wp{} fails the guard, the candidate is \Bp{} and the 10 s result is reported as unconfirmed. Five members replace three if the five-seed ensemble of \Wp{} beats the three-seed ensemble on S10+ AUROC by more than one SE and the projected training time stays under 48 h. Overlapping windows are adopted if they lose on none of S7 \tpr, S7 AUROC and S10+ AUROC and gain on at least one by more than one SE. The length-cue gap must stay near zero for every fixed-window variant, and for W1S the source gap must not grow. Views A, B, C and S10 are reported, not decided on. ``Near zero'' was not quantified in advance. We read it as not materially larger than the gap of \Wp{} itself (\rThreeWoneGap), so \Wp{} and overlapping windows (\rThreeWoneTtaGap) passed it; a threshold fixed in advance might have excluded both. Outcome: W1R as a three-seed ensemble (configurations that qualified against \Bp: \rThreeQualifies).
+\textit{Round 3; 15 October 2026, D-2026-10-15-2, written after round 2's results.} Primary: the mean S10+ AUROC, against \Bp; guard: the S7 \tpr{} not lower than that of \Bp{} by more than one SE. \Wp{} is the candidate carried in. A variant (W1R, W1S) replaces it if it beats \Wp{} on S10+ AUROC by more than one SE while passing the guard, or beats \Wp{} on S7 \tpr{} by more than one SE without losing more than one SE of S10+ AUROC. Ties go to the simpler configuration; if \Wp{} fails the guard, the candidate is \Bp{} and the 10 s result is reported as unconfirmed. Five members replace three if the five-seed ensemble of \Wp{} beats the three-seed ensemble on S10+ AUROC by more than one SE and the projected training time stays under 48 h. Overlapping windows are adopted if they lose on none of S7 \tpr, S7 AUROC and S10+ AUROC and gain on at least one by more than one SE. The length-cue gap must stay near zero for every fixed-window variant, and for W1S the source gap must not grow. Views A, B, C and S10 are reported, not decided on. ``Near zero'' was not quantified in advance, and the gap was the difference in mean probability between short and long negatives. We read the condition as a gap no larger than that of \Wp{} (\rThreeWoneGap). On the length-cue AUROC of the main text, \Wp, W1R and W1S are \lenAucWoneP, \lenAucWoneR{} and \lenAucWoneS, so none of them is near the 0.5 that the condition intended. Outcome: W1R as a three-seed ensemble (configurations that qualified against \Bp: \rThreeQualifies).
 
 The round-3 rule moved the primary view from S7 to S10+, the mixed-source 10 s set, after round 2 had shown the fixed-window gain there. We recorded the change as a decision before any round-3 run and applied it to a re-trained baseline under a new validation protocol, leaving the round-2 verdict as it was.
+
+\textit{Round 4; 5 November 2026, D-2026-11-05-1, written after the external score.} Reference: the W1R three-seed ensemble that had been scored. A candidate ensemble qualifies if its S10 AUROC exceeds the reference by more than one SE, its S10+ AUROC is not lower by more than one SE and its S7 \tpr{} is not lower by more than one SE. Diagnostics: length-cue gap at most $+0.02$ and a source gap no larger than that of the reference. If several qualify, the larger S10 gain wins. Outcome: the five-seed W1R ensemble qualified (\rFourWfiveDEnsStenAuc); on 13 November 2026 we decided to make no second entry (D-2026-11-13-2).
+
+\textit{Round 5; 18 December 2026, D-2026-12-18-2.} F1 against \Wp{} (primary) and F1R against W1R, as seed means and as three-seed ensembles, on S10+ AUROC and S7 \tpr. Fine-tuning is better if it is ahead by more than one SE on one metric and not behind by more than one SE on the other; the frozen encoder is better under the mirror condition; the two match if both differences are within one SE; any other pattern is reported as mixed. If a frozen run selected its last epoch without early stopping, the verdict is qualified as not converged within 16 epochs. Outcome: fine-tuning better in all four comparisons; every frozen run stopped early.
 
 \section{Stage-2 learning rate}\label{SN2}
 Checkpoints were selected on the pooled validation \tpr, the monitored metric of round 1; figure \ref{fig:stage2} plots the validation AUROC, logged at the same validations. At the base rate of $2\times10^{-5}$ the selected checkpoint came at epoch \bestEpHigh{} on average and the validation AUROC peaked at epoch \aucPeakEpHigh{} on average, both within the first two epochs for every seed, and then declined. At $5\times10^{-6}$ the selected checkpoint came at epoch \bestEpMid{} and the AUROC peak at \aucPeakEpMid; at $10^{-6}$ they came at epochs \bestEpLow{} and \aucPeakEpLow. The best validation \tpr{} was no higher at the lower rates. Within short records (S7) the three rates scored \bzSseven, \lrMidSseven{} and \lrLowSseven{} in \tpr{} (table \ref{tab:lr}).
@@ -73,8 +107,7 @@ Checkpoints were selected on the pooled validation \tpr, the monitored metric of
 \begin{table}
 \caption{Effect of the stage-2 learning rate on configuration B0 (three seeds, mean $\pm$ standard deviation). The ensemble column is the score of the average of the three models. Epochs are counted from one; the selected epoch is that of the checkpoint chosen on pooled validation \tpr.}
 \centering
-\small
-\input{tables/tab_lr}
+\resizebox{\textwidth}{!}{\input{tables/tab_lr}}
 \label{tab:lr}
 \end{table}
 
@@ -88,14 +121,37 @@ With ECG-FM frozen, the head put most of its weight on layers 5 to 9 and least o
 \label{fig:layers}
 \end{figure}
 
-\section{Rounds 2 and 3 in full}\label{SN4}
-Table \ref{tab:round2} and figure \ref{fig:round2} give every configuration of round 2; the main text keeps the rows of the interpolation comparison. The Challenge score on the mixed-source 10 s set (S10+) did not change by more than its uncertainty (\bzStenPlus{} for B0, \mwStenPlus{} with both interventions). The interventions may also have made the seeds agree: the standard deviation of the S7 \tpr{} across seeds was \bzSsevenSd{} for B0, \mOneSsevenSd{} with matched negatives and \wOneSsevenSd{} with fixed windows, although three seeds give a poor estimate of spread. Figure \ref{fig:round3} shows round 3 seed by seed, laid out as figure \ref{fig:round2}.
+\section{Rounds 2 to 5 in full}\label{SN4}
+Table \ref{tab:round2} and figure \ref{fig:round2} give every configuration of round 2; the main text quotes from it. The Challenge score on the mixed-source 10 s set (S10+) did not change by more than its uncertainty (\bzStenPlus{} for B0, \mwStenPlus{} with both interventions). The interventions may also have made the seeds agree: the standard deviation of the S7 \tpr{} across seeds was \bzSsevenSd{} for B0, \mOneSsevenSd{} with matched negatives and \wOneSsevenSd{} with fixed windows, although three seeds give a poor estimate of spread. Table \ref{tab:round3full} gives every column of round 3, and figure \ref{fig:round3} shows the same runs seed by seed.
+
+Table \ref{tab:round4} gives round 4, scored as ensembles against the W1R ensemble that the organisers had scored. On seed means, MWR differed from W1R by \rFourMwrDStenPlusAuc{} in S10+ AUROC (two-level SE \rFourMwrDStenPlusAucSeTwo), \rFourMwrDStenAuc{} in S10 AUROC and \rFourMwrDSseven{} in S7 \tpr. Round 5 is in the main text. Table \ref{tab:twolevel} lists the comparisons for which the main text gives a two-level SE, with the standard deviation over seeds of each side.
 
 \begin{table}
 \caption{Round 2 (three seeds each). Differences from the B0 mean, with the SE of a paired bootstrap over held-out patients. The pooled score is \tpr{} on view A.}
 \centering
 \resizebox{\textwidth}{!}{\input{tables/tab_round2}}
 \label{tab:round2}
+\end{table}
+
+\begin{table}
+\caption{Round 3 with every column (three seeds unless stated). $\Delta$ is the difference from the \Bp{} mean, with the SE of a paired bootstrap. The length-cue gap is the mean probability of short CODE-15\% negatives minus that of long ones, and the source gap the mean probability of SaMi-Trop positives minus that of CODE-15\% positives.}
+\centering
+\resizebox{\textwidth}{!}{\input{tables/tab_round3_full}}
+\label{tab:round3full}
+\end{table}
+
+\begin{table}
+\caption{Round 4, after the external score. $\Delta$ is the difference between ensembles from the three-seed W1R ensemble, with the SE of a paired bootstrap; means are over seeds.}
+\centering
+\resizebox{\textwidth}{!}{\input{tables/tab_round4}}
+\label{tab:round4}
+\end{table}
+
+\begin{table}
+\caption{Two-level standard errors. The two-level SE is the square root of the squared paired SE plus $s_1^2/3+s_2^2/3$, where $s_1$ and $s_2$ are the standard deviations over the three seeds of the first and second configuration. The last column counts the pairs of one seed from each side whose difference has the sign of the mean difference.}
+\centering
+\resizebox{\textwidth}{!}{\input{tables/tab_twolevel}}
+\label{tab:twolevel}
 \end{table}
 
 \begin{figure}
@@ -127,12 +183,41 @@ Scoring within one length group lowered the AUROC of every ladder step by a simi
 
 \textit{The entry's validation set.} The PTB-XL metadata table that groups records by patient is not part of the Challenge data, so the entry, run as the organisers run it, groups PTB-XL records individually; its validation set has \entryValN{} records instead of the \rThreeValN{} of the round-3 runs. This changes which negatives are held out but no label. A PTB-XL patient can therefore straddle the entry's training and validation split, but never the outer held-out split, which groups PTB-XL by patient.
 
+\textit{Records shorter than 5 s.} The held-out set has \nTestUnderFive{} such records, \nTestUnderFiveCode{} from CODE-15\% and \nTestUnderFiveSami{} from SaMi-Trop; the \nTestUnderFivePos{} positives are all SaMi-Trop records. Scoring the entry without them, or with each repeated cyclically to fill the 5 s window, changed \tpr{} by at most \shortRecMaxDelta{} on views A, B and S7. The models were not retrained with repeated records.
+
 \textit{Time and memory.} The three members of the entry trained in \entryTrainHours{} h on a Titan RTX with a 14.5 GiB memory cap, a projected \entryTfourHours{} h on the organisers' T4 if it is 2.5 times slower, against the 72 h limit. Inference over 2 $\times$ \nTest{} records (the unperturbed and perturbed held-out sets) took \entryInferHours{} h. Fixed 5 s windows cut the peak stage-2 memory from \memTenGiB{} to \memFiveGiB{} GiB.
 
-\textit{Seeds, software and ties.} Training seeds are 42, 43 and 44 (member $k$ of an ensemble uses seed $42+k$; the five-seed \Wp{} used 42--46, the learning-rate sweep 42--44) and the fixed validation split uses seed 12345. Experiments ran under Python 3.9, PyTorch 2.7.1, PyTorch Lightning 2.5.2, NumPy 1.26.4 and SciPy 1.11.4; the entry's container pins PyTorch 2.5.1 with CUDA 12.1 on Ubuntu 22.04 (\texttt{Dockerfile}, \texttt{requirements\_linux.txt}). \tpr{} is computed as the expected true positive rate over all orderings of tied probabilities, which equals in expectation the organisers' permutation estimator. The configuration file of every run is in \texttt{experiments/configs/} under the step or run name used in the text (\texttt{row0\_baseline} to \texttt{row5c\_bandpass45}, \texttt{finalA\_negcap} for B0, \texttt{r2/}, \texttt{r3/}, \texttt{final\_r3} for the entry, \texttt{final\_r4} for five seeds, \texttt{lrsweep/}).
+\textit{Seeds, software and ties.} Training seeds are 42, 43 and 44 (member $k$ of an ensemble uses seed $42+k$; the five-seed \Wp{} used 42--46, the learning-rate sweep 42--44) and the fixed validation split uses seed 12345. Experiments ran under Python 3.9, PyTorch 2.7.1, PyTorch Lightning 2.5.2, NumPy 1.26.4 and SciPy 1.11.4; the entry's container pins PyTorch 2.5.1 with CUDA 12.1 on Ubuntu 22.04 (\texttt{Dockerfile}, \texttt{requirements\_linux.txt}). \tpr{} is computed as the expected true positive rate over all orderings of tied probabilities, which equals in expectation the organisers' permutation estimator. The configuration file of every run is in \texttt{experiments/configs/} under the step or run name used in the text (\texttt{row0\_baseline} to \texttt{row5c\_bandpass45}, \texttt{finalA\_negcap} for B0, \texttt{r2/} to \texttt{r5/}, \texttt{final\_r3} for the entry, \texttt{final\_r4} for five seeds, \texttt{lrsweep/}).
 
 \section{Views B and C}\label{SN7}
 \textit{View B} is the held-out CODE-15\% records of every length. It removes the source cue but not the length cue: record length alone reaches an AUROC of \durOnlyB{} there, and \durOnlyA{} on view A. The organisers describe adding noise, applying filters representative of different ECG devices and resampling to different sampling frequencies, for REDS-II and SaMi-Trop 3 \citep{reyna2025}. \textit{View C} is view A after perturbations of the kinds the organisers describe; the specific list and ranges are our choice: resampling to and from 300--1000 Hz, device-like filtering, noise, baseline wander and mains interference. Once the comparison was made within length groups the perturbations had little effect: \tpr{} within short records was \bzSsevenC{} for B0 and \mwSsevenC{} for the combined configuration on the perturbed records, close to the unperturbed values.
+
+\section{The length--label association in the public metadata}\label{SN8}
+The label used here is the Challenge's label of each record, and the held-out split is by patient. Short records are shorter than 7.5 s and long ones at least 9.9 s.
+
+\textit{The two formats.} Short records come from slightly older patients, fewer of them men, and more often show right bundle branch block and less often a normal ECG (table \ref{tab:length}). These differences are small beside the ratio of \prevRatio{} in label prevalence.
+
+\begin{table}
+\caption{CODE-15\% by recording length, training and held-out records together. The lower part takes every positive record in turn and counts the other records of the same patient, by length.}
+\centering
+\small
+\input{tables/tab_length}
+\label{tab:length}
+\end{table}
+
+\textit{Stratified ratios.} The prevalence ratio of short to long records was \prevRatio{} overall, \mhRatioAgeSex{} when pooled over strata of age (ten-year bands) and sex with Mantel--Haenszel weights, and \mhRatioExam{} when pooled over 50 quantiles of the examination identifier. In a logistic model with age, sex, right bundle branch block, atrial fibrillation, normal ECG and the rank of the examination identifier, the odds ratio of a short record was \lenOddsRatio.
+
+\textit{Agreement within patients.} A positive short record was matched by a positive label on \labelAgreeShortShort\% of the patient's other short records and on \labelAgreeShortLong\% of the long ones (table \ref{tab:length}).
+
+\textit{S10 negatives of patients positive on a short record.} S10 holds \nStenHiddenPos{} such records. The entry ranked them above the other S10 negatives with an AUROC of \entryHiddenPosAuc. Its S10 AUROC was \entryStenAuc{} as published, \entryStenAucExcl{} without them and \entryStenAucRelabel{} with them counted as positives. Counting them as positives changed the S10 difference between \Wp{} and F1 from \ftDStenAuc{} to \ftDStenRelabel, between W1R and F1R from \ftRDStenAuc{} to \ftRDStenRelabel, and between \Wp{} and \Bp{} from \rThreeWoneDStenAucPoint{} to \rThreeWoneDStenRelabel.
+
+\textit{Waveforms.} We drew 400 held-out negatives of 7.34 s and 400 of 10.24 s at random and estimated the spectrum of lead II with the Welch method. The share of power above 40 Hz was higher in the short records and separated the two formats with an AUROC of \specAucFormats. The median standard deviation of lead II was \sdLeadShort{} analogue-to-digital units in the short records and \sdLeadLong{} in the long ones.
+
+\textit{Duration alone.} Within S7, S10 and S10+ the duration in seconds ranked the Chagas label with an AUROC of at most \durOnlyWithinMax. On view B the indicator of a short record reached \durOnlyB.
+
+\textit{Lengths of the hard negatives.} The ranking loss acts on the highest-scoring 20\% of the negatives in a batch. For each seed we simulated 20,000 batches of 16, with the expected mix of positives and negatives in training and the negatives drawn from the held-out set, and selected the negatives by score. Short CODE-15\% records were \batchNegShortShare\% of the negatives drawn. They were \hardNegShortShareBz\% of those selected with the scores of \Bp, \hardNegShortShare\% with those of \Wp{} and \hardNegShortShareR\% with those of W1R.
+
+\textit{Women and men.} The AUROC of the entry was \entrySsevenAucF{} (95\% interval \entrySsevenAucFCI) for women and \entrySsevenAucM{} (\entrySsevenAucMCI) for men within S7, \entryStenPlusAucF{} (\entryStenPlusAucFCI) and \entryStenPlusAucM{} (\entryStenPlusAucMCI) on S10+, and \entryStenAucF{} (\entryStenAucFCI) and \entryStenAucM{} (\entryStenAucMCI) on S10.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
