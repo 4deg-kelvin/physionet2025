@@ -850,3 +850,51 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
 - **Orchestrator check of D-2026-12-21-1:** main text now also mentions the four mixed ensembles under round 4, to match
   supplementary note 1; two sentences reworded (frozen-table caption, mains-filter sentence). Title kept as the authors set
   it. The manuscript's own author order is the authors' choice and was not changed.
+
+## D-2026-12-21-2 — Main text condensed to the 8,000-word limit; detail moved to the supplement
+- **What:** the condensation sheet of review 5 (planner Fable 5.2; 58 edits to `main.tex`, 9 to `supplement.tex`) was
+  applied as written, then read in context and touched up (see deviations). No table, figure, number, conclusion or
+  reference changed; title, authors, abstract, conclusion and declarations untouched. Table, figure, `\stab` and `\mtab`
+  numbers unchanged. Pages: main 16 → 15, supplement 8 → 9.
+- **Cut as repetition:** label quality by source (intro and 2.1); wang2025 frozen-vs-fine-tuned (intro and 2.4);
+  duration-only AUROC restated in 3.1; "the final model uses neither" (kept once, 2.1); fine-tuning gains restated in
+  4.1; "cannot identify the contribution of each change" (kept once, 4.3); paired SEs recited in 3.3 beside table 7;
+  definitions repeated in the captions of tables 5, 6 and 7; the hackathon recipe listed twice.
+- **Deleted without destination (no reviewer asked for them):** the opening paragraph of 4.2 (65-team medians, one
+  team's local-versus-hidden example) with its verification comment; the future-work sentence citing nguyen2025 in 4.2;
+  the medical-imaging shortcut sentence (zech2018, degrave2021 move into the geirhos2020 citation); dong2025's inference
+  detail; wang2025's other encoder; the winner's per-cohort scores; "the yield scales with prevalence"; the ELSA-Brasil
+  AUROC sentence of 3.6 (both values are in table 8, the entry's also in 4.3).
+- **Moved to the supplement (the finding stays in the main text):** note 1: the dead-code padding mask (ladder, step 1),
+  the definition of the source gap, and the round-3 validation-protocol mechanics with the origin of the 6.5% training
+  prevalence (new paragraph before round 4). Note 2: the all-negatives run and its 500-step validation check. Note 4:
+  the W1R, five-seed W1R, MWR and round-3 B0' ensemble numbers, and the W1S source-gap result. Note 5: the step-by-step
+  mean probability of PTB-XL records. Note 6: why layer outputs are read with forward hooks; the patient-level
+  sensitivity counts (N1; main 2.1 keeps "within 0.01 of the record-level TPR@5%"); the hackathon entry's due date and
+  augmentation specifics. Note 7: the two scores of step 1 with the original cleaner and the cleaner's attenuation of
+  the band above 45 Hz (`supplement.tex` now loads `numbers_filter.tex`).
+- **Reviewer points not kept whole in the main text:** N1 (the four counts, now note 6), C8 (the two equal scores of
+  step 1 with neurokit, now note 7), I7 (the entry's ELSA-Brasil AUROC sentence; table 8 and 4.3 keep the value).
+- **Counter:** `paper/prose_check.py` now skips the bodies of `tikzpicture` and `tabular` environments (figure-2 drawing
+  code and the cells of the three tables typed in main.tex). The six generated tables are `\input` and were never
+  counted, so this treats all tables alike. On HEAD d4094e4 the patched script reads 8,823 (unpatched 9,702).
+- **Counts after the edits:** `prose_check.py` "words (body, prose paragraphs only)" 7,865 (abstract 247 included;
+  paragraphs under 25 words excluded, as before). Body prose from Introduction to the end of the Conclusion, counted by a
+  script that drops comments, table and figure environments, section headings and labels, strips formatting macros
+  (`\emph`, `\textit`, ...) and tokenises the rest with `prose_check.strip_tex` (a macro, a `$...$` span or a
+  citation counts as one word; no paragraph floor): 7,123 (8,037 at HEAD); with the 10 figure and table captions,
+  7,614 (8,565). Abstract 247 by the same tokeniser, 240 words in the rendered PDF, labels included.
+- **Deviations from the sheet (writer's reading):** intro: the section pointer now follows the claim it supports
+  ("differs by recording length (section 2.1), ... so we compare"); 2.1: bootstrap "resamples the patient groups
+  defined above"; 2.5: "so that it transfers" restored (a prevalence does not transfer by itself); 3.1: "Record length
+  alone separates the labels of the held-out CODE-15% records"; 3.2: "The difference in S10 AUROC from B0' was ..." (the
+  macro carries a sign and its SE, so "higher by" read badly); 3.3: the S10+ and S10 parentheses name the difference
+  and the two-level SE; 3.5: MWR's length-cue AUROC is stated as the mean of its seeds; 3.6: hackathon entry "was"; 4.1:
+  the three effects of fixed windows keep an antecedent ("these three effects") and the third effect keeps its wording;
+  4.2: "any of our scores or the gap between internal and hidden scores" (no "here"). Supplement: in note 2 the moved
+  sentence on the selected epoch was dropped, because the note already says both peaks came within the first two epochs
+  for every seed; in note 6 "For the post-Challenge entry" and "It added" (the note uses "the entry" for the
+  post-Challenge entry), and the closing "Its other components are listed in the main text" was dropped.
+- **Assets:** `main.pdf`, `supplement.pdf`, `main_standalone.tex` and `overleaf_20261221.zip` regenerated; the bundle's
+  main.tex, supplement.tex and main_standalone.tex compile (15, 9, 15 pages; no undefined references, no overfull boxes).
+- **Status:** active; awaiting author review. Section 7 reserve cuts of the sheet not taken.

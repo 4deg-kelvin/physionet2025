@@ -7,6 +7,7 @@ Reports, per section: paragraph lengths (a flat profile is a tic), sentence-leng
 sentence openers that repeat, stock phrases, stacked parentheticals, "lists of three" per
 paragraph, and hedges per 1,000 words.  Thresholds are advisory; the point is to see the
 distribution, not to hit a number.  Macros (\\foo) are counted as one word.
+Bodies of tikzpicture and tabular environments are skipped.
 """
 from __future__ import annotations
 
@@ -30,6 +31,8 @@ HEDGES = ["may", "might", "could", "suggests", "suggest", "likely", "plausible",
 
 def strip_tex(s: str) -> str:
     s = re.sub(r"(?m)^%.*$", "", s)
+    # Drawing code and typed table bodies are not prose (generated tables are \input and were never counted).
+    s = re.sub(r"(?s)\\begin\{(tikzpicture|tabular)\}.*?\\end\{\1\}", " ", s)
     s = re.sub(r"\\(cite[pt]?|ref|label|input|includegraphics)\*?(\[[^\]]*\])?\{[^}]*\}", " REF ", s)
     s = re.sub(r"\\(begin|end)\{[^}]*\}", "\n", s)
     s = re.sub(r"\$[^$]*\$", " NUM ", s)
