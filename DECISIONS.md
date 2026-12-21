@@ -805,3 +805,48 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
   tables 1 and 2). Section 4.2 now says the format differences "would fit" two recording systems, since no source names
   them. The tag `r3-submission` was removed from the data statement because it predates rounds 4 and 5; a new tag is for
   the authors. `paper/make_standalone.py` writes the single-file version.
+
+## D-2026-12-21-1 — Fourth review round (Saman Parvaneh's "what remains" list): rulings and edits
+- **Rulings (adjudication sheet, Fable 5.2):** C4: the two 0.801 values are different quantities (round-2 B0 ensemble
+  AUROC 0.8007 on S7, 0.8015 on S10+; F1 seed-mean S10+ AUROC 0.8010); section 3.5 gives the first two to four decimals and
+  the abstract no longer quotes the third. C5: no change. C11: the round-2 table moves to the main text (table 5), so
+  "+0.008 ± 0.002" is its W1 row. C12: `nguyen2025` follows the Crossref record of doi 10.22489/CinC.2025.416 (title
+  "Finetuning Foundational ECG Models to Detect Chagas Disease"; Ardalan before Manafi); CRediT roles stay with the authors.
+  I4: answered, no change beyond the count of configurations. I5/N7: 95% intervals for the round-5 differences,
+  d ± t × two-level SE with Satterthwaite (1946) degrees of freedom (two per seed variance, bootstrap term taken as known);
+  the normal quantile was rejected because each seed variance has two degrees of freedom. Primary pair F1 vs W1':
+  S7 TPR@5% +0.007 to +0.071, S10+ AUROC +0.001 to +0.044, S10 AUROC −0.010 to +0.074 (includes zero); W1R vs F1R S10+
+  AUROC −0.005 to +0.055 (includes zero). 37 configurations were scored on the held-out split; no multiplicity correction.
+  I6/N3: no cross-validated estimate (D-2026-12-19-1 stands). I9: the class weight and oversampling (about 25-fold
+  together) are stated as untuned and unablated; the mains augmentation's position after the filters is stated as
+  inherited from the hackathon entry and untested by itself. I10: abstract cut to five numbers; glossary is table 2 of
+  the main text. I11/N12: new "Conflict of interest" section (`\conflict` in the preamble) with the employment and funding
+  statement and the first author's disclaimer that the study is not an ongoing Edwards Lifesciences project (stock and
+  other interests: TODO(authors)); software versions in section 2.2 and supplementary note 6; tie rule in section 2.1.
+  Title unchanged (author decision); author list order unchanged.
+- **Checks made before writing:** hackathon-day loader (`dataloader.py` at the last hackathon commit of 2025-09-14)
+  applies augmentation after `nk.ecg_clean` and before normalisation; `chagas/augment.py` stage S runs after cleaning
+  and before the z-score. Run environment from each run's `run_info.json` and the conda env metadata: Python 3.9.23,
+  torch 2.7.1+cu118, lightning 2.5.2, numpy 1.26.4, scipy 1.11.4, scikit-learn 1.1.1, pandas 1.4.2, neurokit2 0.2.10,
+  fairseq-signals 1.0.0a0. Dockerfile: CUDA 12.1 Ubuntu 22.04 base image, torch 2.5.1 from the cu118 index (the earlier
+  supplement sentence "PyTorch 2.5.1 with CUDA 12.1" was wrong). Ties: `helper_code.compute_challenge_score` (int(0.05 n),
+  10^4 permutations) and `scoring.RankedScores.metrics` (floor(0.05 n), tied records share the remaining slots) agree in
+  expectation. Count of 37 from `experiments/results`: 8 ladder steps, row1b/row5d, B0, final_full and finalB_stepval,
+  two lower learning rates, round 2 (5), round 3 (6), round 4 (3), round 5 (2), the entry, the entry with short records
+  tiled, and four mixed ensembles (R3_MIX_A: 3, R4_TABLE_A: 1). Smoke runs are not counted.
+- **Deviations from the sheet:** (1) Step 2 did not introduce oversampling: steps 0-1 sampled the classes equally
+  (pos_weight 1, oversample 14.3); step 2 set pos_weight 5 and oversample 5. Section 2.2 says so. (2) The mixed ensembles
+  were round-4 candidates that failed that round's rule (D-2026-11-05-1, R3_PROGRESS), so the supplement says that
+  instead of "no decision used them". (3) Step 0 also used the neurokit cleaner, so the supplement says "Step 0 and the
+  two steps repeated with the original signal cleaner ran neurokit2 0.2.10". (4) Welch is not cited; the text cites only
+  Satterthwaite (1946), in the main text and in the caption of table S4. (5) Several new sentences were reworded to
+  remove fronted phrases; the colon in the supplementary tie sentence was split into two sentences.
+- **Assets:** `make_assets.py` gains `two_level_interval`, `interval_text`, the `...CI` and `\nConfigsScored` macros,
+  `\bzEnsSsevenAucFour`/`\bzEnsStenPlusAucFour`, an interval row in `tab_frozen` and an interval column in
+  `tab_twolevel`, with asserts for every statement the text makes about them. Supplementary tables renumbered
+  (S1 learning rate, S2 round 3, S3 round 4, S4 two-level, S5 length); `\stabGlossary` and `\stabRoundTwo` removed.
+- **Status:** active; awaiting author review. Author items: CRediT roles, stock or other interests, company check of the
+  conflict-of-interest wording, confirmation of the count of 37.
+- **Orchestrator check of D-2026-12-21-1:** main text now also mentions the four mixed ensembles under round 4, to match
+  supplementary note 1; two sentences reworded (frozen-table caption, mains-filter sentence). Title kept as the authors set
+  it. The manuscript's own author order is the authors' choice and was not changed.

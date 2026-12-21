@@ -30,7 +30,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Dict, List, Sequence, Tuple
 
 import matplotlib
 
@@ -39,6 +39,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
+from scipy import stats
 
 PAPER = Path(__file__).resolve().parent
 WT = PAPER.parent
@@ -908,6 +909,8 @@ def numbers(split, dur, agg, r2, r2c, gaps, best_epoch, dur_only, out: Path) -> 
         macro("mOneDStenPlusAuc", f"${R('M1','S10+','d_auroc'):+.3f}$"), macro("mOneDStenPlusAucSe", f3(R("M1", "S10+", "d_auroc_se"))),
         macro("mwEnsSseven", f3(R("MW_a1.00", "S7", "ens_challenge"))), macro("mwEnsStenPlusAuc", f3(R("MW_a1.00", "S10+", "ens_auroc"))),
         macro("bzEnsStenPlusAuc", f3(R("B0", "S10+", "ens_auroc"))), macro("wOneEnsStenPlusAuc", f3(R("W1", "S10+", "ens_auroc"))),
+        # the S7 and S10+ AUROCs of the round-2 baseline ensemble round to the same three decimals; section 3.5 gives four
+        macro("bzEnsSsevenAucFour", f"{A(B0g, 'S7', 'ens_auroc'):.4f}"), macro("bzEnsStenPlusAucFour", f"{R('B0', 'S10+', 'ens_auroc'):.4f}"),
         macro("frozenSseven", f3(R("MW_a0.00", "S7", "challenge_mean"))), macro("frozenSsevenAuc", f3(R("MW_a0.00", "S7", "auroc_mean"))),
         macro("frozenStenPlusAuc", f3(R("MW_a0.00", "S10+", "auroc_mean"))),
         macro("halfSseven", f3(R("MW_a0.50", "S7", "challenge_mean"))), macro("halfSsevenAuc", f3(R("MW_a0.50", "S7", "auroc_mean"))),
@@ -916,6 +919,8 @@ def numbers(split, dur, agg, r2, r2c, gaps, best_epoch, dur_only, out: Path) -> 
         macro("bzSsevenC", f3(A(B0g, "S7", "challenge_mean", pd.read_csv(RES / "RESCORED_aggregate_C.csv")))),
         macro("mwSsevenC", f3(float(r2c[(r2c["group"] == "MW_a1.00") & (r2c["view"] == "S7")].iloc[0]["challenge_mean"]))),
     ]
+    s7_ens, s10p_ens = A(B0g, "S7", "ens_auroc"), R("B0", "S10+", "ens_auroc")
+    assert f3(s7_ens) == f3(s10p_ens) and f"{s7_ens:.4f}" != f"{s10p_ens:.4f}", "section 3.5: equal to three decimals, different to four"
     m += sex_macros(split)
     m += layer_macros()
     m += memory_macros()
@@ -931,6 +936,23 @@ def signed(d: float, digits: int = 3) -> str:
 
 def two_level_rows() -> pd.DataFrame:
     return pd.read_csv(RES / "TWO_LEVEL.csv").set_index(["a", "b", "view", "metric"])
+
+
+def two_level_interval(r, n_seeds: int = 3, level: float = 0.95) -> Tuple[float, float]:
+    """Interval of a difference of seed means: d +/- t * two-level SE.
+
+    Satterthwaite (1946) degrees of freedom: each seed variance has n_seeds - 1, the bootstrap term is taken as known."""
+    assert int(r["seed_pairs"]) == n_seeds * n_seeds, "every two-level row has three seeds a side"
+    va, vb = r["sd_a"] ** 2 / n_seeds, r["sd_b"] ** 2 / n_seeds
+    var = r["se_paired"] ** 2 + va + vb
+    assert abs(var ** 0.5 - r["se_two_level"]) < 1e-9
+    denom = (va ** 2 + vb ** 2) / (n_seeds - 1)
+    q = stats.t.ppf(0.5 + level / 2, var ** 2 / denom) if denom > 0 else stats.norm.ppf(0.5 + level / 2)
+    return r["d"] - q * var ** 0.5, r["d"] + q * var ** 0.5
+
+
+def interval_text(lo: float, hi: float) -> str:
+    return f"${lo:+.3f}$ to ${hi:+.3f}$"
 
 
 def epochs_run(config: str) -> List[int]:
@@ -956,7 +978,9 @@ def tab_frozen(cue: Dict[str, float], out: Path) -> None:
             return f"{label} & {' & '.join(cells)} & {cue[config]:.2f} & {lo if lo == hi else f'{lo}--{hi}'} \\\\"
 
         diff = " & ".join(f"{signed(r['d'])} ({r['se_paired']:.3f}; {r['se_two_level']:.3f})" for r in rows)
-        blocks.append("\n".join([line(frozen_label, "b", frozen), line(tuned_label, "a", tuned), f"\\quad difference & {diff} & & \\\\"]))
+        interval = " & ".join(interval_text(*two_level_interval(r)) for r in rows)
+        blocks.append("\n".join([line(frozen_label, "b", frozen), line(tuned_label, "a", tuned), f"\\quad difference & {diff} & & \\\\",
+                                 f"\\quad 95\\% interval & {interval} & & \\\\"]))
     out.write_text(
         "\\begin{tabular}{l c c c c c c}\n\\hline\n"
         " & \\multicolumn{2}{c}{Short records (S7)} & S10+ & S10 & Length-cue & Epochs \\\\\n"
@@ -990,12 +1014,12 @@ def tab_twolevel(out: Path) -> None:
         for i, (view, metric, name) in enumerate(metrics):
             r = two.loc[(a, b, view, metric)]
             lines.append(f"{label if i == 0 else ''} & {name} & {signed(r['d'])} & {r['se_paired']:.3f} & {r['sd_a']:.3f} & {r['sd_b']:.3f} & "
-                         f"{r['se_two_level']:.3f} & {int(r['seed_pairs_same_sign'])} of {int(r['seed_pairs'])} \\\\")
+                         f"{r['se_two_level']:.3f} & {interval_text(*two_level_interval(r))} & {int(r['seed_pairs_same_sign'])} of {int(r['seed_pairs'])} \\\\")
         blocks.append("\n".join(lines))
     out.write_text(
-        "\\begin{tabular}{l l c c c c c c}\n\\hline\n"
-        " & & & Paired & \\multicolumn{2}{c}{SD over seeds} & Two-level & Seed pairs with \\\\\n"
-        "Comparison & Score & Difference & SE & first & second & SE & the same sign \\\\\n\\hline\n" + "\n\\hline\n".join(blocks) + "\n\\hline\n\\end{tabular}\n")
+        "\\begin{tabular}{l l c c c c c c c}\n\\hline\n"
+        " & & & Paired & \\multicolumn{2}{c}{SD over seeds} & Two-level & 95\\% & Seed pairs with \\\\\n"
+        "Comparison & Score & Difference & SE & first & second & SE & interval & the same sign \\\\\n\\hline\n" + "\n\\hline\n".join(blocks) + "\n\\hline\n\\end{tabular}\n")
 
 
 def tab_length(assoc: pd.DataFrame, out: Path) -> None:
@@ -1063,7 +1087,17 @@ def round5_assets(cue: Dict[str, float]) -> None:
             # the aggregate table gives frozen minus fine-tuned; same resamples, so the SEs agree
             assert abs(row[f"d_{metric}"] + level["d"]) < 1e-9 and abs(row[f"d_{metric}_se"] - level["se_paired"]) < 1e-6, (frozen, view, metric)
             m += [macro(name + suffix, f3(row[f"{metric}_mean"])), macro(diff + suffix, signed(level["d"])),
-                  macro(diff + suffix + "Se", f3(level["se_paired"])), macro(diff + suffix + "SeTwo", f3(level["se_two_level"]))]
+                  macro(diff + suffix + "Se", f3(level["se_paired"])), macro(diff + suffix + "SeTwo", f3(level["se_two_level"])),
+                  macro(diff + suffix + "CI", interval_text(*two_level_interval(level)))]
+    # section 3.3 says which round-5 intervals exclude zero and which include it
+    for key, above in {("W1p", "F1", "S7", "challenge"): True, ("W1p", "F1", "S10+", "auroc"): True, ("W1R", "F1R", "S7", "challenge"): True,
+                       ("W1p", "F1", "S10", "auroc"): False, ("W1R", "F1R", "S10+", "auroc"): False}.items():
+        assert (two_level_interval(two.loc[key])[0] > 0) == above, key
+    # Configurations scored on the held-out split, counted from experiments/results (hand-kept; listed in supplementary note 1).
+    scored = {"ladder steps 0 to 5c": 8, "steps repeated with the original cleaner": 2, "B0": 1, "all negatives": 2,
+              "lower learning rates": 2, "round 2": 5, "round 3": 6, "round 4": 3, "round 5": 2, "entry": 1,
+              "entry with short records repeated": 1, "mixed ensembles, round-4 candidates (R3_MIX_A: 3, R4_TABLE_A: 1)": 4}
+    m.append(macro("nConfigsScored", f"{sum(scored.values())}"))
     m += frozen_run_macros() + short_record_macros()
 
     # length-cue AUROC
