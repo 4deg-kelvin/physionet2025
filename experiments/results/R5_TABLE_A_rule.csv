@@ -1,0 +1,5 @@
+group,S10+_auroc_gain_gt_se,S7_tpr_not_lower,S7_tpr_gain_gt_se,S10+_auroc_not_lower,gap_shrinks,primary,secondary,qualifies,S10+_d_auroc,S7_d_challenge
+F1,False,False,False,False,True,False,False,False,-0.022591760039119446,-0.038919777601270855
+F1R,False,False,False,False,True,False,False,False,-0.0216404623095664,-0.04077310034418857
+W1R,False,True,True,True,True,False,True,True,0.003320834492584912,0.006089489012443772
+B0,False,True,False,False,False,False,False,False,-0.04271863486523164,0.002118083134763027

@@ -88,6 +88,15 @@ class PreprocessCfg:
     #: averaged at test time are FjordNet's (CinC 2025, DOI 10.22489/CinC.2025.091).
     #: Training is unaffected: it always takes one random crop per record.
     window_stride_seconds: Optional[float] = None
+    #: What happens to a record no longer than one window (round 5, PLAN_R5.md).
+    #: ``"pad"`` -- the record is kept whole and zero-padded at the end, the padding
+    #: masked (``valid_len`` = record length); the behaviour of every earlier round.
+    #: ``"tile"`` -- the record is repeated cyclically until it fills the window
+    #: (``valid_len = window_size``, nothing masked).  Applies to the training crop, to
+    #: the inference windows and to ``window_mode: "single"``.  Omitted from the
+    #: serialised config while it is ``"pad"``, so every earlier config file and manifest
+    #: stays byte-identical (:func:`_to_plain`).
+    short_record_mode: str = field(default="pad", metadata={"omit_if_default": True})
     #: Training-time minimum usable duration.  (team)
     min_seconds: float = 2.0
     #: ``"butterworth"`` -- vectorised ``sosfiltfilt`` band-pass + 50/60 Hz notches
@@ -118,6 +127,8 @@ class PreprocessCfg:
             raise ValueError("bandpass_high_hz must be below Nyquist")
         if self.window_mode not in ("single", "multi"):
             raise ValueError(f"window_mode must be single|multi, got {self.window_mode!r}")
+        if self.short_record_mode not in ("pad", "tile"):
+            raise ValueError(f"short_record_mode must be pad|tile, got {self.short_record_mode!r}")
         if int(self.max_windows) < 1:
             raise ValueError("max_windows must be >= 1")
         if self.window_stride_seconds is not None:
@@ -524,8 +535,13 @@ _T = TypeVar("_T")
 
 
 def _to_plain(obj: Any) -> Any:
+    """Nested plain-python form.  A field declared with ``metadata={"omit_if_default": True}``
+    is left out while it holds its default: a later round's new option then leaves every
+    earlier config file, its SHA-256 and every saved manifest unchanged, and loading fills
+    the default back in."""
     if is_dataclass(obj) and not isinstance(obj, type):
-        return {f.name: _to_plain(getattr(obj, f.name)) for f in fields(obj)}
+        return {f.name: _to_plain(getattr(obj, f.name)) for f in fields(obj)
+                if not (f.metadata.get("omit_if_default") and getattr(obj, f.name) == f.default)}
     if isinstance(obj, tuple):
         return [_to_plain(v) for v in obj]
     if isinstance(obj, list):

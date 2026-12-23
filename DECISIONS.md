@@ -668,3 +668,233 @@ Format: **D-<date>-<n>**. Status: `active` | `superseded by D-…` | `open`.
   (`*_rule.csv` identical). Round 4's margin (W1R×5 on S10) becomes ≈1 SE; moot, since the second entry is not used
   (D-2026-11-13-2). Paper macros regenerate from the new tables; the Methods text describes the patient-level bootstrap.
 - **Status:** active.
+
+## D-2026-12-14-1: Manuscript revised after co-author review (reviewer comments applied)
+
+- **Decision:** the co-authors' review comments on `paper/main.tex` were applied, on top of the author-edited text the
+  user supplied (new Significance sentence, S7/S10/S10+ paragraph rewritten, "cosine decay" wording, author spelling
+  Ardalan). Changes: (1) the training paragraph and the Introduction now say that training had two stages, the head
+  first with the encoder frozen and then the transformer layers, so the layers are no longer described as fine-tuned
+  "in two stages"; (2) "cosine decay learning rate schedule" (no restarts; the schedule is plain cosine decay with 5%
+  warm-up); (3) the head is described layer by layer instead of "a head of dropout"; (4) the pipeline figure shows the
+  sigmoid as its own box after the mean of the K window logits (the code applies the sigmoid to the averaged logit,
+  `chagas/model.py` `predict_proba`), and the caption says so; (5) "on average 1.47 examinations per patient", since the
+  count varies between patients; (6) the 50/60 Hz notch filters are named once, in a rewritten filter sentence that
+  keeps the attribution (Butterworth band-pass after Hong et al 2025; cut-offs, zero-phase application and the two
+  notches ours) and says the standardisation is per lead over the whole record, as in `zscore_per_record`.
+- **Consequence:** the abstract was trimmed to 249 words to absorb the longer Significance sentence (limit 250).
+  13 + 6 pages, no overfull boxes; Overleaf bundle `paper/overleaf_20261214.zip`. `TODO(authors)` items unchanged.
+- **Status:** active.
+
+## D-2026-12-18-1: Manuscript revised after the second external review
+
+- **Decision:** the two external review documents (A1-A26 wording items, N1-N12 methodological items; C1-C13 and
+  I1-I11 were never supplied) were adjudicated item by item and applied to `paper/main.tex` and
+  `paper/supplement.tex`. Applied: A1-A20 and A22-A26 (A11 deleted; A1, A2 and A21 through a rewritten abstract,
+  A21 first sentence only), N1-N12, and the extra instances of the same patterns (subsection title of 4.2, "rather
+  than" at the frozen-arm sentence, the hackathon-team sentence, "did not prevent it", the filter imperative, the
+  colon reveal in the limitations, "so we did not train more members"). Merged pairs: A4 + A23 (+ N4), A6 + A25,
+  and A1 + A21 (+ A2) in the abstract. Hidden-cohort duration is attributed to the organisers' description
+  ("approximately 10 s", `reyna2025`), with no claim that a distribution was published.
+- **User instruction (2026-12-18), overriding the N8 item:** the paper names no commit hash or submission number.
+  "commit 355ff92", "submission F28 of the focus issue" and "(commit fa155fb)" were removed from `main.tex`; the
+  section on the hidden cohorts keeps the date (19 October 2026), the seeds (42-44) and the fact that the organisers
+  ran the unmodified entry scripts. The repository tag `r3-submission` in the data statement is a tag name and stays.
+- **New macros (paper/make_assets.py):** `\nTestPatients` 50,744 and `\nTrainPatients` 202,976 (`numbers.tex`;
+  distinct split groups per side of `split.csv`); `\nTopFiveRecords` 3,665, `\nTopFivePatients` 2,486,
+  `\patientSensA` 0.446, `\patientSensSseven` 0.413 (`numbers_r3.tex`, `top5_patient_macros`; entry
+  `predictions_A.csv` joined to the split's patient groups, stable sort by probability, top `int(0.05 n)`; a positive
+  patient counts as found when one of its positive records is in the top set); `\ppvReds` 15%, `\ppvSami` 15%,
+  `\ppvElsa` 5% (`numbers_ext.tex`; TPR@5% x 0.02 / 0.05 from `EXTERNAL_SCORES.csv`, prevalence after the organisers'
+  oversampling, Reyna et al. table 2). `\nTopFivePatients` groups PTB-XL by patient, as the split and the bootstrap
+  do; grouping PTB-XL by record, as the adjudication's draft computation did, gives 2,507. No other macro changed.
+- **Supplement:** note 6 renamed "Reconstruction, timing and reproducibility" and given a paragraph on seeds, software
+  versions, the tie rule of TPR@5% and the configuration file of every run.
+- **Orchestrator pass after the writer:** five sentences re-plained (hidden-cohort duration "where that holds", the
+  patient-level sensitivity sentence, a duplicated hard-label clause removed, the post-hoc discovery sentence un-fronted,
+  the hidden-cohort prevalence sentence). Figure 2 input box checked: 300-1000 Hz is the sampling-rate set of the
+  hidden cohorts (REDS-II and ELSA-Brasil 300 Hz, SaMi-Trop 3 300-1000 Hz).
+- **Consequence:** abstract 247 words including the four labels (limit 250). main.pdf 14 pages (references now run
+  onto page 14), supplement 6; no overfull boxes, no unresolved references. Overleaf bundle
+  `paper/overleaf_20261218.zip`; single-file `paper/main_standalone.tex` regenerated (untracked, compiles alone to the
+  same 14 pages).
+- **Status:** active.
+
+## D-2026-12-18-2: Round 5: frozen-to-convergence comparator and short-record check
+
+- **Decision:** run two checks that close gaps the manuscript leaves open (user request, 2026-12-18). (1) F1 / F1R:
+  the round-3 W1 / W1R runs with stage 2 skipped and stage 1 (frozen ECG-FM encoder, learnable 12-layer aggregation,
+  MLP head) trained to stage 2's stopping rule (16 epochs max, patience 3 on validation S7 TPR@5%), three seeds each.
+  (2) Records shorter than the 5 s window: a new `preprocess.short_record_mode` (`pad` = current, default; `tile` =
+  repeat the record cyclically to fill the window, nothing masked), an inference-only override
+  `predict_batched.py --short-record-mode`, the round-3 entry re-scored with `tile`, and `experiments/short_records.py`
+  (published vs < 5 s records removed vs tiled, paired patient bootstrap).
+- **Why:** the paper compares stage 2 only with a stage-1 head trained for one epoch (step 1,406 of a 2,000-step cap;
+  stage 1 validates at epoch ends only), so "fine-tuning beats a frozen encoder trained to convergence" was untested;
+  and the < 5 s treatment (zero-pad, masked) was never compared with an alternative.
+- **Rule summary (PLAN_R5.md section 3, written before submission):** F1 vs W1 primary, F1R vs W1R secondary, seed
+  mean and ensemble; "fine-tuning better" / "frozen matches" / "frozen better" / "mixed" from one-SE margins on S10+
+  AUROC and S7 TPR@5% (round-3 rule structure; a heuristic, reported whichever way it falls); qualified as "not
+  converged within the 16-epoch budget" if any frozen run selects its last epoch without early stopping. Short
+  records "sensitive" if removal or tiling moves view-A or S7 TPR@5% by more than one paired SE; no decision depends
+  on it.
+- **Shipped behaviour:** unchanged. `short_record_mode` defaults to `pad` and is omitted from serialised configs while
+  at its default, so every existing YAML, config SHA-256 and model manifest is byte-identical (`make_configs.py`
+  regenerated: only `configs/r5/` and `configs/r5_smoke.yaml` are new). `batch_r3_smoke.sh` takes an optional
+  `SMOKE_CFG` (default `r3_smoke.yaml`, behaviour unchanged) and also runs `--short-record-mode tile`.
+- **Pad-only short-record numbers (local, saved predictions):** held-out < 5 s: 283 records (275 CODE-15%, 8
+  SaMi-Trop), 8 positives, all SaMi-Trop. Removing them moves TPR@5% by at most 0.0016 (B0, S7, 1.2 SE); entry
+  A +0.0004 ± 0.0010, S7 +0.0000 ± 0.0012; W1 A +0.0002 ± 0.0011, S7 −0.0008 ± 0.0011.
+- **Cost:** 6 training runs (~1.5-3 h each, 4 at a time), one smoke, one inference job, two CPU jobs.
+- **Jobs:** CPU tests 19136536 (`.r5_tests_id`); smoke 19136537 (`.r5_smoke_id`); array 19136538, afterok smoke
+  (`.r5_array_id`); table 19136539, afterany array (`.r5_table_id`); short-record job 19136540, afterok tests
+  (`.r5_short_id`).
+- **Status:** active; jobs queued.
+
+## D-2026-12-18-3: Stage-1 checkpoint is the one-epoch checkpoint, not the 2,000-step model
+
+- **Finding (while setting up round 5):** stage 1 runs `stage1_max_steps` = 2,000 optimiser steps but validates only at
+  epoch end (`val_check_interval` 1.0); an epoch of the capped training set is 1,405-1,406 steps
+  (`results/<run>/model/metrics/member0/stage1/metrics.csv` for r2_MW_s42/s43, r3_W1_s42, r3_W1R_s43). `_load_best`
+  restores that single checkpoint, so the model entering stage 2, and the alpha = 0 frozen arm of round 2, is the head
+  after one epoch; the last ~600 stage-1 steps are discarded.
+- **Decision:** the paper now says so (Methods 2.2 and Results 3.3); no re-run, since every two-stage run in the paper
+  shares the behaviour and the shipped entry trained the same way. Round 5's F1/F1R (frozen to convergence, validated
+  every epoch) answers the question the one-epoch frozen arm cannot.
+- **Status:** active.
+
+## D-2026-12-19-1: Manuscript revised after the third review; round-5 result, rank-based length cue
+
+- **Finding, round 5 (rule of D-2026-12-18-2):** fine-tuning better in all four comparisons. W1' minus F1 (mean of
+  three seeds; paired SE / two-level SE): S7 TPR@5% +0.039 (0.008 / 0.014), S10+ AUROC +0.023 (0.009 / 0.011), S10
+  AUROC +0.032 (0.019 / 0.021). W1R minus F1R: +0.047 (0.011 / 0.016), +0.025 (0.008 / 0.013), +0.027 (0.015 / 0.019).
+  All nine seed pairs agree in sign on these three metrics. Every frozen run stopped early (4-8 epochs). Removing or
+  tiling the 283 held-out records shorter than 5 s moves the entry's TPR@5% by at most 0.0004 (views A, B, S7).
+- **Finding, length cue:** the length-cue gap (difference in mean probability between short and long CODE-15% negatives)
+  depends on the probability scale. The length-cue AUROC (`scoring.length_cue_auroc`, 0.5 = no separation) is 0.86 for
+  B0', 0.75 for W1', 0.73 for W1R, 0.74 for the entry, 0.53 for MW (alpha = 1) and 0.56 for MWR. W1R's fall in gap
+  (+0.08 to +0.01), which D-2026-10-16-1 counted in its favour, came from compressed probabilities. Only length-matched
+  negatives bring the cue near 0.5. The choice of W1R still follows from the second clause of the round-3 rule
+  (S7 +0.0061 +/- 0.0055), but the two-level SE of that gain is 0.016. The shipped entry does not change.
+- **Finding, labels:** a patient's other short records agree with a positive short record in 60% of cases (7,292 of
+  12,170), the long ones in 5% (33 of 707). 85 S10 negatives belong to patients positive on a short record; the entry
+  ranks them above the other negatives with AUROC 0.859. Entry S10 AUROC: 0.765 published, 0.766 without the 85,
+  0.815 with the 85 counted as positives.
+- **Decision:** (1) the paper reports the length-cue AUROC in place of the gap; the gap stays in the rule texts, the
+  supplementary tables and the sentence that discloses its use in round 3. (2) Round 4 is reported (five-seed W1R
+  qualified, MWR and W1RS did not, no second entry). (3) ELSA-Brasil: the earlier text blamed the resolution of TPR@5%;
+  it now gives positives found (35 and 37 of about 280) and the SE (0.020). (4) Comparisons that carry a conclusion get
+  a two-level SE, sqrt(SE_paired^2 + sd_a^2/n_a + sd_b^2/n_b). (5) Supplementary note 8 holds the length-label analysis.
+  (6) The title stays.
+- **Reviewer comments ruled on:** accepted: C5, C6, C8-C10, C13, I2, I3, I5, I8, I9. Accepted with changes: C1-C3, C7, C11,
+  I4, I6, I7, I10, A28. C4: the repeated 0.801 is correct (round-2 B0 ensemble, S7 and S10+); only the label was added.
+  C12 and I11: facts only the authors have remain open. I1: answered by round 5. A27 rejected, because ELSA-Brasil has
+  about 280 positives and the score does not take "few distinct values". Nested cross-validation (I4, I6) rejected: about
+  110 GPU-h, and it would still inherit choices made on these data.
+- **New files:** `experiments/configurations.py`, `length_rank.py`, `length_association.py`, `two_level.py`,
+  `batch_r5_checks.sh`, `tests/test_length_checks.py`; `paper/numbers_r5.tex`; tables `tab_frozen`, `tab_round3_full`,
+  `tab_round4`, `tab_twolevel`, `tab_length`. `tab_alpha` removed (its rows are in supplementary table S3).
+  REPRODUCE.md section 10 has the commands. The new result CSVs are under the ignored `experiments/results/` and need
+  `git add -f`.
+- **Jobs:** analyses 19160842, full test suite 19160843 (212 passed).
+- **Status:** active; awaiting author review. Author items: CRediT roles, competing interests, AI-use wording, ethics
+  sentence, spelling of one author name in the 2025 paper's reference, a new tag and Zenodo DOI covering rounds 4 and 5.
+
+- **Orchestrator check of D-2026-12-19-1:** length-cue AUROCs, within-patient agreement and the S10 relabelling were
+  recomputed with separate code and agree; the cohort counts were read in the organisers' PDF (arXiv 2510.02202,
+  tables 1 and 2). Section 4.2 now says the format differences "would fit" two recording systems, since no source names
+  them. The tag `r3-submission` was removed from the data statement because it predates rounds 4 and 5; a new tag is for
+  the authors. `paper/make_standalone.py` writes the single-file version.
+
+## D-2026-12-21-1 — Fourth review round (Saman Parvaneh's "what remains" list): rulings and edits
+- **Rulings (adjudication sheet, Fable 5.2):** C4: the two 0.801 values are different quantities (round-2 B0 ensemble
+  AUROC 0.8007 on S7, 0.8015 on S10+; F1 seed-mean S10+ AUROC 0.8010); section 3.5 gives the first two to four decimals and
+  the abstract no longer quotes the third. C5: no change. C11: the round-2 table moves to the main text (table 5), so
+  "+0.008 ± 0.002" is its W1 row. C12: `nguyen2025` follows the Crossref record of doi 10.22489/CinC.2025.416 (title
+  "Finetuning Foundational ECG Models to Detect Chagas Disease"; Ardalan before Manafi); CRediT roles stay with the authors.
+  I4: answered, no change beyond the count of configurations. I5/N7: 95% intervals for the round-5 differences,
+  d ± t × two-level SE with Satterthwaite (1946) degrees of freedom (two per seed variance, bootstrap term taken as known);
+  the normal quantile was rejected because each seed variance has two degrees of freedom. Primary pair F1 vs W1':
+  S7 TPR@5% +0.007 to +0.071, S10+ AUROC +0.001 to +0.044, S10 AUROC −0.010 to +0.074 (includes zero); W1R vs F1R S10+
+  AUROC −0.005 to +0.055 (includes zero). 37 configurations were scored on the held-out split; no multiplicity correction.
+  I6/N3: no cross-validated estimate (D-2026-12-19-1 stands). I9: the class weight and oversampling (about 25-fold
+  together) are stated as untuned and unablated; the mains augmentation's position after the filters is stated as
+  inherited from the hackathon entry and untested by itself. I10: abstract cut to five numbers; glossary is table 2 of
+  the main text. I11/N12: new "Conflict of interest" section (`\conflict` in the preamble) with the employment and funding
+  statement and the first author's disclaimer that the study is not an ongoing Edwards Lifesciences project (stock and
+  other interests: TODO(authors)); software versions in section 2.2 and supplementary note 6; tie rule in section 2.1.
+  Title unchanged (author decision); author list order unchanged.
+- **Checks made before writing:** hackathon-day loader (`dataloader.py` at the last hackathon commit of 2025-09-14)
+  applies augmentation after `nk.ecg_clean` and before normalisation; `chagas/augment.py` stage S runs after cleaning
+  and before the z-score. Run environment from each run's `run_info.json` and the conda env metadata: Python 3.9.23,
+  torch 2.7.1+cu118, lightning 2.5.2, numpy 1.26.4, scipy 1.11.4, scikit-learn 1.1.1, pandas 1.4.2, neurokit2 0.2.10,
+  fairseq-signals 1.0.0a0. Dockerfile: CUDA 12.1 Ubuntu 22.04 base image, torch 2.5.1 from the cu118 index (the earlier
+  supplement sentence "PyTorch 2.5.1 with CUDA 12.1" was wrong). Ties: `helper_code.compute_challenge_score` (int(0.05 n),
+  10^4 permutations) and `scoring.RankedScores.metrics` (floor(0.05 n), tied records share the remaining slots) agree in
+  expectation. Count of 37 from `experiments/results`: 8 ladder steps, row1b/row5d, B0, final_full and finalB_stepval,
+  two lower learning rates, round 2 (5), round 3 (6), round 4 (3), round 5 (2), the entry, the entry with short records
+  tiled, and four mixed ensembles (R3_MIX_A: 3, R4_TABLE_A: 1). Smoke runs are not counted.
+- **Deviations from the sheet:** (1) Step 2 did not introduce oversampling: steps 0-1 sampled the classes equally
+  (pos_weight 1, oversample 14.3); step 2 set pos_weight 5 and oversample 5. Section 2.2 says so. (2) The mixed ensembles
+  were round-4 candidates that failed that round's rule (D-2026-11-05-1, R3_PROGRESS), so the supplement says that
+  instead of "no decision used them". (3) Step 0 also used the neurokit cleaner, so the supplement says "Step 0 and the
+  two steps repeated with the original signal cleaner ran neurokit2 0.2.10". (4) Welch is not cited; the text cites only
+  Satterthwaite (1946), in the main text and in the caption of table S4. (5) Several new sentences were reworded to
+  remove fronted phrases; the colon in the supplementary tie sentence was split into two sentences.
+- **Assets:** `make_assets.py` gains `two_level_interval`, `interval_text`, the `...CI` and `\nConfigsScored` macros,
+  `\bzEnsSsevenAucFour`/`\bzEnsStenPlusAucFour`, an interval row in `tab_frozen` and an interval column in
+  `tab_twolevel`, with asserts for every statement the text makes about them. Supplementary tables renumbered
+  (S1 learning rate, S2 round 3, S3 round 4, S4 two-level, S5 length); `\stabGlossary` and `\stabRoundTwo` removed.
+- **Status:** active; awaiting author review. Author items: CRediT roles, stock or other interests, company check of the
+  conflict-of-interest wording, confirmation of the count of 37.
+- **Orchestrator check of D-2026-12-21-1:** main text now also mentions the four mixed ensembles under round 4, to match
+  supplementary note 1; two sentences reworded (frozen-table caption, mains-filter sentence). Title kept as the authors set
+  it. The manuscript's own author order is the authors' choice and was not changed.
+
+## D-2026-12-21-2 — Main text condensed to the 8,000-word limit; detail moved to the supplement
+- **What:** the condensation sheet of review 5 (planner Fable 5.2; 58 edits to `main.tex`, 9 to `supplement.tex`) was
+  applied as written, then read in context and touched up (see deviations). No table, figure, number, conclusion or
+  reference changed; title, authors, abstract, conclusion and declarations untouched. Table, figure, `\stab` and `\mtab`
+  numbers unchanged. Pages: main 16 → 15, supplement 8 → 9.
+- **Cut as repetition:** label quality by source (intro and 2.1); wang2025 frozen-vs-fine-tuned (intro and 2.4);
+  duration-only AUROC restated in 3.1; "the final model uses neither" (kept once, 2.1); fine-tuning gains restated in
+  4.1; "cannot identify the contribution of each change" (kept once, 4.3); paired SEs recited in 3.3 beside table 7;
+  definitions repeated in the captions of tables 5, 6 and 7; the hackathon recipe listed twice.
+- **Deleted without destination (no reviewer asked for them):** the opening paragraph of 4.2 (65-team medians, one
+  team's local-versus-hidden example) with its verification comment; the future-work sentence citing nguyen2025 in 4.2;
+  the medical-imaging shortcut sentence (zech2018, degrave2021 move into the geirhos2020 citation); dong2025's inference
+  detail; wang2025's other encoder; the winner's per-cohort scores; "the yield scales with prevalence"; the ELSA-Brasil
+  AUROC sentence of 3.6 (both values are in table 8, the entry's also in 4.3).
+- **Moved to the supplement (the finding stays in the main text):** note 1: the dead-code padding mask (ladder, step 1),
+  the definition of the source gap, and the round-3 validation-protocol mechanics with the origin of the 6.5% training
+  prevalence (new paragraph before round 4). Note 2: the all-negatives run and its 500-step validation check. Note 4:
+  the W1R, five-seed W1R, MWR and round-3 B0' ensemble numbers, and the W1S source-gap result. Note 5: the step-by-step
+  mean probability of PTB-XL records. Note 6: why layer outputs are read with forward hooks; the patient-level
+  sensitivity counts (N1; main 2.1 keeps "within 0.01 of the record-level TPR@5%"); the hackathon entry's due date and
+  augmentation specifics. Note 7: the two scores of step 1 with the original cleaner and the cleaner's attenuation of
+  the band above 45 Hz (`supplement.tex` now loads `numbers_filter.tex`).
+- **Reviewer points not kept whole in the main text:** N1 (the four counts, now note 6), C8 (the two equal scores of
+  step 1 with neurokit, now note 7), I7 (the entry's ELSA-Brasil AUROC sentence; table 8 and 4.3 keep the value).
+- **Counter:** `paper/prose_check.py` now skips the bodies of `tikzpicture` and `tabular` environments (figure-2 drawing
+  code and the cells of the three tables typed in main.tex). The six generated tables are `\input` and were never
+  counted, so this treats all tables alike. On HEAD d4094e4 the patched script reads 8,823 (unpatched 9,702).
+- **Counts after the edits:** `prose_check.py` "words (body, prose paragraphs only)" 7,865 (abstract 247 included;
+  paragraphs under 25 words excluded, as before). Body prose from Introduction to the end of the Conclusion, counted by a
+  script that drops comments, table and figure environments, section headings and labels, strips formatting macros
+  (`\emph`, `\textit`, ...) and tokenises the rest with `prose_check.strip_tex` (a macro, a `$...$` span or a
+  citation counts as one word; no paragraph floor): 7,123 (8,037 at HEAD); with the 10 figure and table captions,
+  7,614 (8,565). Abstract 247 by the same tokeniser, 240 words in the rendered PDF, labels included.
+- **Deviations from the sheet (writer's reading):** intro: the section pointer now follows the claim it supports
+  ("differs by recording length (section 2.1), ... so we compare"); 2.1: bootstrap "resamples the patient groups
+  defined above"; 2.5: "so that it transfers" restored (a prevalence does not transfer by itself); 3.1: "Record length
+  alone separates the labels of the held-out CODE-15% records"; 3.2: "The difference in S10 AUROC from B0' was ..." (the
+  macro carries a sign and its SE, so "higher by" read badly); 3.3: the S10+ and S10 parentheses name the difference
+  and the two-level SE; 3.5: MWR's length-cue AUROC is stated as the mean of its seeds; 3.6: hackathon entry "was"; 4.1:
+  the three effects of fixed windows keep an antecedent ("these three effects") and the third effect keeps its wording;
+  4.2: "any of our scores or the gap between internal and hidden scores" (no "here"). Supplement: in note 2 the moved
+  sentence on the selected epoch was dropped, because the note already says both peaks came within the first two epochs
+  for every seed; in note 6 "For the post-Challenge entry" and "It added" (the note uses "the entry" for the
+  post-Challenge entry), and the closing "Its other components are listed in the main text" was dropped.
+- **Assets:** `main.pdf`, `supplement.pdf`, `main_standalone.tex` and `overleaf_20261221.zip` regenerated; the bundle's
+  main.tex, supplement.tex and main_standalone.tex compile (15, 9, 15 pages; no undefined references, no overfull boxes).
+- **Status:** active; awaiting author review. Section 7 reserve cuts of the sheet not taken.

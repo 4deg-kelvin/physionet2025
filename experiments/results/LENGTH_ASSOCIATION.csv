@@ -1,0 +1,13 @@
+item,value,k,n
+ratio_crude,12.670819151230427,,
+ratio_age_sex,12.45816092734214,,
+ratio_exam_id,11.637158135097009,,
+odds_ratio_adjusted,12.582566883484754,,
+hidden_positives_s10,85.0,,
+auroc_power_above_40hz,0.9000625,,
+median_sd_lead_ii_long,377.39922847437543,,
+median_sd_lead_ii_short,250.64045692568516,,
+agree_short_short,0.5991783073130649,7292.0,12170.0
+agree_short_long,0.04667609618104668,33.0,707.0
+agree_long_short,0.3402061855670103,33.0,97.0
+agree_long_long,0.4107424960505529,260.0,633.0

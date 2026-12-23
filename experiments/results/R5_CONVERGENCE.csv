@@ -1,0 +1,7 @@
+group,run,epochs_run,selected_epoch,early_stop_fired,converged,stage2_present
+F1,r5_F1_s42,5,2,True,True,False
+F1,r5_F1_s43,8,5,True,True,False
+F1,r5_F1_s44,5,2,True,True,False
+F1R,r5_F1R_s42,5,2,True,True,False
+F1R,r5_F1R_s43,4,1,True,True,False
+F1R,r5_F1R_s44,4,1,True,True,False

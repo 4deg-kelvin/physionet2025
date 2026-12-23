@@ -30,6 +30,11 @@ with overlapping test-time windows every ``S`` seconds
 (``preprocess.window_stride_seconds``; :func:`chagas.preprocessing.window_starts`)
 instead of the placement it was validated with.  It is an experiment-side override on
 purpose: the judged ``load_model`` / ``run_model`` path reads nothing but the checkpoint.
+
+``--short-record-mode {pad,tile}`` (round 5, PLAN_R5.md) overrides, for this inference
+only, how a record no longer than one window is filled
+(``preprocess.short_record_mode``; :func:`chagas.preprocessing.window_and_pad`).
+Unset, the model's own setting is used.
 """
 
 from __future__ import annotations
@@ -56,7 +61,8 @@ from chagas.dataset import find_records  # noqa: E402
 from chagas.inference import ChagasPredictor, load_model, samples_to_arrays  # noqa: E402
 from chagas.preprocessing import Sample, preprocess_record  # noqa: E402
 
-__all__ = ["RecordDataset", "predict_folder", "predict_records", "with_window_stride"]
+__all__ = ["RecordDataset", "predict_folder", "predict_records", "with_short_record_mode",
+           "with_window_stride"]
 
 
 class RecordDataset(Dataset):
@@ -130,6 +136,17 @@ def with_window_stride(predictor: ChagasPredictor, seconds: float) -> ChagasPred
     return predictor
 
 
+def with_short_record_mode(predictor: ChagasPredictor, mode: str) -> ChagasPredictor:
+    """Make ``predictor`` fill records shorter than one window by ``mode`` (``pad`` | ``tile``).
+
+    Only the preprocessing config changes, as in :func:`with_window_stride`; an unknown
+    mode raises :class:`ValueError` (the :class:`chagas.config.PreprocessCfg` check).
+    """
+    preprocess = dataclasses.replace(predictor.cfg.preprocess, short_record_mode=str(mode))
+    predictor.cfg = dataclasses.replace(predictor.cfg, preprocess=preprocess)
+    return predictor
+
+
 def predict_folder(
     model_folder: str,
     data_folder: str,
@@ -140,11 +157,14 @@ def predict_folder(
     limit: int = 0,
     verbose: bool = True,
     window_stride: Optional[float] = None,
+    short_record_mode: Optional[str] = None,
 ) -> pd.DataFrame:
     """Load the model in ``model_folder`` and score every record under ``data_folder``."""
     predictor = load_model(model_folder, verbose=verbose, device=device)
     if window_stride is not None:
         predictor = with_window_stride(predictor, window_stride)
+    if short_record_mode is not None:
+        predictor = with_short_record_mode(predictor, short_record_mode)
     records = find_records(data_folder)
     if limit > 0:
         records = records[:limit]
@@ -152,6 +172,7 @@ def predict_folder(
         print(f"[predict] {len(records)} records, batch {batch_size}, {num_workers} workers, "
               f"window_mode={predictor.window_mode}, "
               f"window_stride={predictor.cfg.preprocess.window_stride_seconds}, "
+              f"short_record_mode={predictor.cfg.preprocess.short_record_mode}, "
               f"wise_ft_alpha={predictor.wise_ft_alphas}", flush=True)
     return predict_records(predictor, records, batch_size=batch_size, num_workers=num_workers)
 
@@ -168,6 +189,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="score only the first N records (debug)")
     ap.add_argument("--window-stride", type=float, default=None,
                     help="test-time window stride in seconds (multi-window models only)")
+    ap.add_argument("--short-record-mode", default=None, choices=("pad", "tile"),
+                    help="records no longer than one window: zero-pad (masked) or tile; "
+                         "default: the model's own setting")
     args = ap.parse_args(argv)
 
     if torch.cuda.is_available() and args.cap_gib > 0:
@@ -179,7 +203,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     df = predict_folder(
         args.model_folder, args.data_folder, batch_size=args.batch_size,
         num_workers=args.workers, device=args.device, limit=args.limit,
-        window_stride=args.window_stride,
+        window_stride=args.window_stride, short_record_mode=args.short_record_mode,
     )
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -87,6 +87,7 @@ __all__ = [
     "score_view",
     "duration_only",
     "length_cue_gap",
+    "length_cue_auroc",
     "score_all_views",
     "ci",
 ]
@@ -393,6 +394,20 @@ def length_cue_gap(df: pd.DataFrame, prob_col: str = "prob_filled") -> Dict[str,
         out[f"neg_n_{group}"] = float(vals.size)
     out["gap"] = out["neg_mean_short"] - out["neg_mean_long"]
     return out
+
+
+def length_cue_auroc(df: pd.DataFrame, prob_col: str = "prob_filled") -> float:
+    """Rank-based length cue: AUROC of the score for short versus long CODE-15 **negatives**.
+
+    0.5 means that the score does not separate the two formats, 1 that every short negative
+    is ranked above every long one.  Unlike :func:`length_cue_gap` it is unchanged by any
+    increasing transformation of the probabilities, so models trained with different losses
+    can be compared.  Records of intermediate length are left out; ties count one half.
+    """
+    neg = df[_is_code15(df) & (df["label"].to_numpy(dtype=float) == 0)]
+    neg = neg[neg["length_group"].isin(["short", "long"])]
+    is_short = (neg["length_group"] == "short").to_numpy(dtype=float)
+    return compute_auc(is_short, neg[prob_col].to_numpy(dtype=float))[0]
 
 
 def score_all_views(
